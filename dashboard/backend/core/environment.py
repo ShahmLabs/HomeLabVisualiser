@@ -83,7 +83,7 @@ def preferences(keys, matches, choices=PREFERENCES):
 def container_preferences(row):
     values = preferences(row[12],row[18])
     if "LOG_LEVEL" in values and (row[1],row[3],row[6],row[7]) not in (
-            ("/seerr","ghcr.io/seerr-team/seerr:latest","unowned-services","seerr"),
+            ("/seerr","ghcr.io/seerr-team/seerr:latest","homelab-media","seerr"),
             ("/flaresolverr","ghcr.io/flaresolverr/flaresolverr:latest","standalone-migration","flaresolverr")):
         values.pop("LOG_LEVEL")
     if (row[1],row[2],row[6],row[7]) != ("/wud",WUD_IMAGE,"wud","wud"):

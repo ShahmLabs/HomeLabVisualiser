@@ -654,7 +654,7 @@ Docker previews can wait up to ten seconds for WUD’s managed update lock, then
 Open **Compose → Deploy… → Existing**. Choose **From service** for a template of supported saved settings, paste an override, or open a UTF-8 YAML or JSON file. Choose another service from the same canonical project to append it. Remove unchanged keys. Use the exact registered project and service names. Keep credentials out of the document.
 
 ```yaml
-name: unowned-services
+name: homelab-media
 services:
   sonarr:
     environment:
@@ -665,7 +665,7 @@ services:
 
 For mapped projects, **From service** fills in the supported settings. Edit restart policy, both memory limits, health timings or WUD registry limits. Unchanged groups are skipped. Grouped reviews show changed values and any differences from Docker. **Review file** lists the files affected. The app saves them together in one Windows transaction, verifies the combined Compose configuration and leaves Docker running. History restores them together. Only services in the same project with the same ordered file list can share a save.
 
-For canonical projects, use supported literal environment preferences, health timings with integer retries, a restart policy on its own, or both `mem_limit` and `memswap_limit`. Quote string values including `"no"`. Only the four supported media applications can combine environment and timing changes or request recreation. For a shared save, include two to six services from `unowned-services` or `standalone-migration` that use the same canonical file and override order. Each must have an actual change. Review the full list and type the project name. History restores the group together while all service identities and files match. Choose **Review recreation** for a direct deployment of Sonarr, Radarr, Lidarr or Prowlarr together. The listed order controls replacement. Each service needs a recent verified backup and must pass health checks before continuing. On failure the app attempts to restore the file and reverse the attempted replacements. After a timeout, review History for pending services. Deploy previously saved changes individually. Image changes, commands, external inputs and unsupported fields are rejected. MCP uses `homelab_preview_existing_service(override, recreate=False)` with the same checks.
+For canonical projects, use supported literal environment preferences, health timings with integer retries, a restart policy on its own, or both `mem_limit` and `memswap_limit`. Quote string values including `"no"`. Only the four supported media applications can combine environment and timing changes or request recreation. For a shared save, include two to six services from `homelab-media` or `standalone-migration` that use the same canonical file and override order. Each must have an actual change. Review the full list and type the project name. History restores the group together while all service identities and files match. Choose **Review recreation** for a direct deployment of Sonarr, Radarr, Lidarr or Prowlarr together. The listed order controls replacement. Each service needs a recent verified backup and must pass health checks before continuing. On failure the app attempts to restore the file and reverse the attempted replacements. After a timeout, review History for pending services. Deploy previously saved changes individually. Image changes, commands, external inputs and unsupported fields are rejected. MCP uses `homelab_preview_existing_service(override, recreate=False)` with the same checks.
 
 ### Deploy a managed stack
 
@@ -729,9 +729,9 @@ Review **Storage** for the Docker name and action. Creation requires a free name
 
 ### Save an existing Compose file
 
-In **Compose > Edit draft**, select supported values, then **Check impact > Save file**. Compare the current file, proposal and Docker values. Saving changes existing literal preferences in the canonical JSON for supported services in unowned-services and standalone-migration. Docker keeps the old values until a separate recreation. Check the creation hash warning before deciding to proceed. The writer verifies the full merged model, protects the original with Windows DPAPI and uses an NTFS transaction. History can restore the matching file. A local draft is independent and may need refreshing.
+In **Compose > Edit draft**, select supported values, then **Check impact > Save file**. Compare the current file, proposal and Docker values. Saving changes existing literal preferences in the canonical JSON for supported services in homelab-media and standalone-migration. Docker keeps the old values until a separate recreation. Check the creation hash warning before deciding to proceed. The writer verifies the full merged model, protects the original with Windows DPAPI and uses an NTFS transaction. History can restore the matching file. A local draft is independent and may need refreshing.
 
-MCP offers `homelab_preview_compose_file(target="compose/unowned-services/kavita", values={"TZ":"UTC"})`. Review the exact plan and service name before saving. The authenticated endpoints are `POST /api/config/preview` and `POST /api/config/apply`.
+MCP offers `homelab_preview_compose_file(target="compose/homelab-media/kavita", values={"TZ":"UTC"})`. Review the exact plan and service name before saving. The authenticated endpoints are `POST /api/config/preview` and `POST /api/config/apply`.
 
 ### FlareSolverr idle cleanup
 
@@ -839,7 +839,7 @@ In Compose, select a service and choose Check impact to review its staged settin
 
 The owner map is D:/Docker/Maintenance/Canonical-Docker-Deploy/deployment-map.json. Staging checks its project record and mapped input hashes as well as the original Docker labels. Recheck overrides saved before 0.19. An unreadable map leaves the project unverified.
 
-For the standalone-migration and unowned-services JSON stacks, an explicit review runs local Docker Compose config against the mapped files. It disables automatic .env loading and env_file resolution. Unrecognized overlays, external inputs and [Compose variable interpolation](https://docs.docker.com/reference/compose-file/interpolation/) are unsupported. The proposed override goes to standard input. The comparison checks the entire resolved model for unrelated changes. The local process handles private configuration in memory. The local view gets selected preferences and comparison results. No native project output, environment dump or command diagnostics are exported. Do not enable tracebacks with local variable dumps when inspecting private configuration.
+For the standalone-migration and homelab-media JSON stacks, an explicit review runs local Docker Compose config against the mapped files. It disables automatic .env loading and env_file resolution. Unrecognized overlays, external inputs and [Compose variable interpolation](https://docs.docker.com/reference/compose-file/interpolation/) are unsupported. The proposed override goes to standard input. The comparison checks the entire resolved model for unrelated changes. The local process handles private configuration in memory. The local view gets selected preferences and comparison results. No native project output, environment dump or command diagnostics are exported. Do not enable tracebacks with local variable dumps when inspecting private configuration.
 
 The mapped **local-proxy**, **local-webui** and **whispersubs-worker** stacks also support YAML comparisons. The reviewer checks each layer and disables interpolation and environment file resolution for model and draft output. It rejects anchors, duplicate YAML keys and external file directives. Unresolved references normally leave the Compose hash unknown. A missing swap limit is distinct from a verified combined memory and swap limit.
 
@@ -1172,7 +1172,7 @@ In MCP, `homelab_settings` and `homelab_environment` return `fileValue` and `fil
 
 For Open WebUI, the WhisperSubs GPU worker and its chunk proxy, use **Containers → Manage → Restart policy**. A verified deployment map and healthy container are required. The change takes effect in Docker without a restart. Recreation can reset it. The workload owner retains start, stop and Compose file controls.
 
-In **Settings**, choose a supported container and open **Restart policy**. **File differs** flags a difference between Docker and the base file. Overrides can change the final Compose value. **Docker only** means the base policy could not be verified. MCP exposes `effective` and `basePolicy` in `homelab_settings(query="restartPolicy")`. To preview a runtime change, use `homelab_preview(target="restart/unowned-services/kavita", values={"restartPolicy":"on-failure"})`.
+In **Settings**, choose a supported container and open **Restart policy**. **File differs** flags a difference between Docker and the base file. Overrides can change the final Compose value. **Docker only** means the base policy could not be verified. MCP exposes `effective` and `basePolicy` in `homelab_settings(query="restartPolicy")`. To preview a runtime change, use `homelab_preview(target="restart/homelab-media/kavita", values={"restartPolicy":"on-failure"})`.
 
 Open a supported container and choose **Manage**. The Docker restart policy changes the running container's behavior. Expand **Compose file** to load the saved base policy for supported services. **Open service** selects the matching service in the Compose list. Select a policy there to review a file-only change. Docker keeps its current policy until recreation or a separate runtime change. History can restore each change independently while its checks still match.
 
@@ -1188,7 +1188,7 @@ FlareSolverr's **Edit file** changes the mapped canonical JSON only. Docker stil
 
 For Dashboarr, **Manage → Compose file** edits only the restart line in the reviewed runtime YAML. The deployment map does not list this service. A change elsewhere in the YAML blocks editing. Secret references stay unresolved. For supported services, the restart policy row in MCP settings includes `fileTarget` when a base policy is available.
 
-For MCP, preview a file change with `homelab_preview_compose_file(target="compose/unowned-services/kavita", values={"restart":"on-failure"})`. Send the restart policy separately from environment edits. The preview checks the merged Compose model and shows the current Docker policy alongside the file value.
+For MCP, preview a file change with `homelab_preview_compose_file(target="compose/homelab-media/kavita", values={"restart":"on-failure"})`. Send the restart policy separately from environment edits. The preview checks the merged Compose model and shows the current Docker policy alongside the file value.
 
 ## PowerShell change review
 

@@ -474,7 +474,7 @@ def historical_match(project,paths,service,spec,stamp,*,original=None):
     if cpu:
         copies = [p/"compose.yaml" for p in sorted((folder/"rename-backups").glob("ollama-cpu-*"))
                   if re.fullmatch(r"ollama-cpu-\d{8}-\d{6}",p.name)]
-    if project == "unowned-services":
+    if project == "homelab-media":
         copies.extend(p for p in sorted(MAP.parent.glob("compose.canonical.before-sonarr-memory-*.json"))
                       if re.fullmatch(r"compose\.canonical\.before-sonarr-memory-\d{8}-\d{6}-\d{3}\.json",p.name))
     tried = set()
@@ -525,7 +525,7 @@ def historical_match(project,paths,service,spec,stamp,*,original=None):
                     hashes = project_config(project,paths,overlay,hashes=True)
                 else:
                     # Both a replacement and an overlay would need Compose's single stdin.
-                    if identity or project!="unowned-services":
+                    if identity or project!="homelab-media":
                         break
                     base = json.loads(original)
                     entry = base["services"][service]
@@ -1081,7 +1081,7 @@ def compare_project(row,item,values,cache=None):
         first = ROOTS[0]/YAML_STACKS[project]/"compose.yaml"
     elif project in REVIEW_PROJECTS:
         first = REVIEW_PROJECTS[project]
-    elif project in ("standalone-migration","unowned-services"):
+    elif project in ("standalone-migration","homelab-media"):
         first = ROOTS[0]/project/"compose.canonical.json"
     else:
         return dict(reason="Review with the stack owner. This project is outside the supported stacks.")
@@ -1166,7 +1166,7 @@ def compare_project(row,item,values,cache=None):
                 pass
     if checks["Compose hash"] is False and (project,service)==("local-monitoring","uptime-kuma") and not unresolved:
         result["historical"] = kuma_history(paths,row[19])
-    if checks["Compose hash"] is False and (cpu or project in ("standalone-migration","unowned-services")):
+    if checks["Compose hash"] is False and (cpu or project in ("standalone-migration","homelab-media")):
         result["historical"] = historical_match(project,paths,service,base["services"][service],row[19])
     if aliases:
         result["aliasChanges"] = aliases

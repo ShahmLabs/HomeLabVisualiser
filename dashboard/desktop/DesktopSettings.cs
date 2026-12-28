@@ -2412,7 +2412,7 @@ partial class Dashboard {
         using(var form=EditorSheet(r,route,focus,access,suggested,imported)) if(form!=null) form.ShowDialog(this);
     }
     static bool MediaDeployment(string target) {
-        return new[]{"prowlarr","sonarr","radarr","lidarr"}.Any(app=>target=="compose/unowned-services/"+app);
+        return new[]{"prowlarr","sonarr","radarr","lidarr"}.Any(app=>target=="compose/homelab-media/"+app);
     }
     const string TaskAgeImpact="The Kuma collector uses this limit on its next run. A longer limit delays overdue alerts. The task schedule and result stay unchanged.";
     const string WslImpact="Applies to all WSL 2 distributions, including Docker, at the next cold start. Lower limits can interrupt workloads. No restart is requested.";
@@ -3665,7 +3665,7 @@ partial class Dashboard {
             }
             services.Items.Add(ComposeName(pair.Key)).Click+=delegate {
                 var box=editors[3];
-                if(box.Text.StartsWith(header.Replace("\r",""),StringComparison.Ordinal) && (service.Yes("mappedPolicy") || id[1]=="unowned-services" || id[1]=="standalone-migration")) {
+                if(box.Text.StartsWith(header.Replace("\r",""),StringComparison.Ordinal) && (service.Yes("mappedPolicy") || id[1]=="homelab-media" || id[1]=="standalone-migration")) {
                     if(box.Lines.Contains("  "+Json.Encode(id[2])+":")) { status.Text="Already included. Edit the existing service entry."; return; }
                     if(box.TextLength+template.Length+2>box.MaxLength) { status.Text="The shared document would exceed 16,384 characters."; return; }
                     box.AppendText((box.Text.EndsWith("\n")?"":"\r\n")+template);

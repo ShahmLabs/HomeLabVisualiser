@@ -94,8 +94,8 @@ class ComposeDeployment(unittest.TestCase):
             self.assertEqual(sleep.call_count,1)
 
     def test_base_file_comparison_filters_unrecognized_and_duplicate_preferences(self):
-        target = "compose/unowned-services/kavita"
-        path = compose.ROOTS[0]/"unowned-services"/"compose.canonical.json"
+        target = "compose/homelab-media/kavita"
+        path = compose.ROOTS[0]/"homelab-media"/"compose.canonical.json"
         env = ["TZ=UTC","LANG=C","LANG=C","S6_VERBOSITY=unsupported","TOKEN=hidden"]
         doc = json.dumps(dict(services=dict(kavita=dict(environment=env))))
         item = dict(policy="ManualRegistry",owner=dict(state="Same files",files=[str(path)]),
@@ -110,17 +110,17 @@ class ComposeDeployment(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         control.initialize(db)
-        path = compose.ROOTS[0]/"unowned-services"/"compose.canonical.json"
+        path = compose.ROOTS[0]/"homelab-media"/"compose.canonical.json"
         rows,items = [],{}
         apps = ("sonarr","radarr")
-        model = dict(name="unowned-services",services={app:dict(environment=dict(TZ="UTC")) for app in apps})
+        model = dict(name="homelab-media",services={app:dict(environment=dict(TZ="UTC")) for app in apps})
         original = data = json.dumps(model,indent=2).replace("\n","\r\n").encode()
         for app in apps:
             row = [app]+[None]*32
-            row[4:8] = ["running","healthy","unowned-services",app]
+            row[4:8] = ["running","healthy","homelab-media",app]
             row[17],row[19] = False,"a"*64
             rows.append(row)
-            items["compose/unowned-services/"+app] = dict(uid="container:"+app,source=app,observed=dict(TZ="UTC"),
+            items["compose/homelab-media/"+app] = dict(uid="container:"+app,source=app,observed=dict(TZ="UTC"),
                 policy="ManualRegistry",owner=dict(state="Same files",files=[str(path)]))
         def read(p):
             return data.decode(),hashlib.sha256(data).hexdigest()
@@ -172,7 +172,7 @@ class ComposeDeployment(unittest.TestCase):
             self.assertEqual(deployment.file_apply(db,preview())["outcome"],"Verified")
             self.assertEqual(save.call_count,1)
             self.assertEqual(set(deployment.saved_media(db)),set(items))
-            receipt = json.loads(control.latest(db,"config/unowned-services")[1])
+            receipt = json.loads(control.latest(db,"config/homelab-media")[1])
             self.assertEqual(deployment.file_apply(db,preview(receipt))["outcome"],"Verified")
             self.assertEqual(data,original)
             self.assertFalse(deployment.saved_media(db))
@@ -182,7 +182,7 @@ class ComposeDeployment(unittest.TestCase):
                 self.assertEqual(data,original)
                 self.assertEqual(calls,[("sonarr",False),("radarr",False),("radarr",True),("sonarr",True)])
                 self.assertEqual(deployment.file_apply(db,preview())["outcome"],"Verified")
-                receipt = json.loads(control.latest(db,"config/unowned-services")[1])
+                receipt = json.loads(control.latest(db,"config/homelab-media")[1])
                 self.assertEqual([m["appliedUid"] for m in receipt["members"]],[v["uid"] for v in items.values()])
                 self.assertEqual(deployment.file_apply(db,preview(receipt))["outcome"],"Verified")
                 self.assertEqual(data,original)
@@ -204,8 +204,8 @@ class ComposeDeployment(unittest.TestCase):
                     approval = deployment.file_preview(db,recovery)
                     self.assertEqual(approval["plan"]["pendingServices"],["radarr"])
                     self.assertEqual(deployment.file_apply(db,dict(approval,confirm=model["name"]))["outcome"],"Verified")
-                self.assertEqual(set(deployment.saved_media(db)),{"compose/unowned-services/radarr"})
-                receipt = json.loads(control.latest(db,"config/unowned-services")[1])
+                self.assertEqual(set(deployment.saved_media(db)),{"compose/homelab-media/radarr"})
+                receipt = json.loads(control.latest(db,"config/homelab-media")[1])
                 self.assertEqual(preview(receipt)["plan"]["recreate"]["order"],["sonarr"])
                 self.assertEqual(deployment.file_apply(db,preview(receipt))["outcome"],"Verified")
                 self.assertEqual(data,original)
@@ -215,7 +215,7 @@ class ComposeDeployment(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         control.initialize(db)
-        path = compose.ROOTS[0]/"unowned-services"/"compose.canonical.json"
+        path = compose.ROOTS[0]/"homelab-media"/"compose.canonical.json"
         services = {app:dict(environment=dict(TZ="UTC")) for app in ("sonarr","radarr")}
         services["lidarr"] = dict(restart="unless-stopped")
         services["prowlarr"] = dict(mem_limit="512m",memswap_limit="1024m")
@@ -235,17 +235,17 @@ class ComposeDeployment(unittest.TestCase):
             running = dict(before)
             if "TZ" in running:
                 running["TZ"] = "UTC"
-            plan = dict(name=app,path=str(path),serviceTarget="compose/unowned-services/"+app,
+            plan = dict(name=app,path=str(path),serviceTarget="compose/homelab-media/"+app,
                         uid=app,layers="same",sha256=digest(data),proposed=digest(changed),after=after,before=before,running=running)
             db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
-                VALUES('config/unowned-services',1,?,?,'test','Verified')""",(digest(data),json.dumps(plan)))
+                VALUES('config/homelab-media',1,?,?,'test','Verified')""",(digest(data),json.dumps(plan)))
             data = changed
         with patch("network.read_config",return_value=(data.decode(),digest(data))) as read:
             pending = deployment.saved_media(db)
-            self.assertEqual(set(pending),{"compose/unowned-services/"+app for app in services})
-            rid,merged,_ = pending["compose/unowned-services/sonarr"]
-            self.assertEqual(pending["compose/unowned-services/prowlarr"][1]["after"],dict(mem_limit="768m",memswap_limit="1024m"))
-            self.assertEqual(pending["compose/unowned-services/lidarr"][1]["before"],dict(restart="unless-stopped"))
+            self.assertEqual(set(pending),{"compose/homelab-media/"+app for app in services})
+            rid,merged,_ = pending["compose/homelab-media/sonarr"]
+            self.assertEqual(pending["compose/homelab-media/prowlarr"][1]["after"],dict(mem_limit="768m",memswap_limit="1024m"))
+            self.assertEqual(pending["compose/homelab-media/lidarr"][1]["before"],dict(restart="unless-stopped"))
             self.assertEqual((rid,merged["savedReceipts"]),(6,[6,5,3]))
             self.assertEqual(merged["after"],dict(after,TZ="Etc/UTC"))
             self.assertEqual(merged["before"],dict(before,TZ="UTC"))
@@ -307,16 +307,16 @@ class ComposeDeployment(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         control.initialize(db)
-        path = str(compose.ROOTS[0]/"unowned-services"/"compose.canonical.json")
-        service = "compose/unowned-services/sonarr"
+        path = str(compose.ROOTS[0]/"homelab-media"/"compose.canonical.json")
+        service = "compose/homelab-media/sonarr"
         plan = dict(name="sonarr",serviceTarget=service,uid="container:abc",path=path,expires=0,
                     layers=hashlib.sha256(json.dumps([[path],[]]).encode()).hexdigest(),fileChain="Same files",
                     sha256="old",proposed="new",running={"TZ":"UTC"},before={"TZ":"UTC"},after={"TZ":"Asia/Amman"},siblings=0)
         with db:
             rid = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
-                VALUES('config/unowned-services',1,'original',?,'test','Recovery required')""",(json.dumps(plan),)).lastrowid
+                VALUES('config/homelab-media',1,'original',?,'test','Recovery required')""",(json.dumps(plan),)).lastrowid
         row = ["abc"]+[None]*33
-        row[4:8] = ["running","healthy","unowned-services","sonarr"]
+        row[4:8] = ["running","healthy","homelab-media","sonarr"]
         row[17],row[19] = False,"a"*64
         item = dict(uid=plan["uid"],owner=dict(files=[path]),observed=plan["running"])
         with (patch.object(deployment,"docker",return_value=[row]),patch.object(deployment,"check_locks"),
@@ -340,10 +340,10 @@ class ComposeDeployment(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         control.initialize(db)
-        plan = dict(name="prowlarr",serviceTarget="compose/unowned-services/prowlarr",fileChain="Same files",
+        plan = dict(name="prowlarr",serviceTarget="compose/homelab-media/prowlarr",fileChain="Same files",
                     before={"TZ":"Asia/Amman"},running={"TZ":"Asia/Amman"},after={"TZ":"UTC"})
         with patch.object(deployment.maintenance,"markers",return_value={"hold":{"state":"Present"}}):
-            for changed in (dict(serviceTarget="compose/unowned-services/sonarr"),dict(fileChain="Different file chain"),
+            for changed in (dict(serviceTarget="compose/homelab-media/sonarr"),dict(fileChain="Different file chain"),
                             dict(running={"TZ":"UTC"}),dict(after={"restart":"always"})):
                 with self.assertRaisesRegex(ValueError,"matching media service"):
                     deployment.media_plan(db,dict(plan,**changed),[],[],{},b"","hash")
@@ -496,10 +496,10 @@ class ComposeDeployment(unittest.TestCase):
                 deployment.patch_preferences(raw,"web",values)
 
     def test_existing_override_binds_one_registered_service_without_ignoring_fields(self):
-        target = "compose/unowned-services/sonarr"
+        target = "compose/homelab-media/sonarr"
         services = {target:dict(uid="container:sample",source="digest",version=7)}
         def parse(body,**args):
-            return deployment.existing_override(dict(override="name: unowned-services\nservices:\n  sonarr: "+body,**args),services)
+            return deployment.existing_override(dict(override="name: homelab-media\nservices:\n  sonarr: "+body,**args),services)
         self.assertEqual(parse("{environment: [TZ=UTC]}",recreate=True)[0],
                          dict(target=target,source="digest",version=7,values={"TZ":"UTC"},recreate=True))
         self.assertEqual(parse("{healthcheck: {interval: 30s, timeout: 5s, retries: 3}}")[0]["values"]["retries"],"3")
@@ -568,12 +568,12 @@ class ComposeDeployment(unittest.TestCase):
         control.initialize(db)
         row = [None]*33
         row[:2] = ["a"*64,"/kavita"]
-        row[4:8] = ["running","healthy","unowned-services","kavita"]
+        row[4:8] = ["running","healthy","homelab-media","kavita"]
         row[17],row[19],row[22],row[31],row[32] = False,"b"*64,"always",0,False
         item = dict(uid="container:"+row[0],fileRestartPolicy="unless-stopped")
         def settings():
             result = []
-            registry.restart_settings(db,[row],{"compose/unowned-services/kavita":item},
+            registry.restart_settings(db,[row],{"compose/homelab-media/kavita":item},
                                       lambda *args,**kw:result.append((args[-1],kw["status"])))
             return result
         self.assertEqual(settings()[0][1],"File differs")
@@ -1082,7 +1082,7 @@ class ComposeOverrides(unittest.TestCase):
         self.row[18] = ["LOG_LEVEL=warn"]
         self.assertEqual(compose.container_preferences(self.row),{})
         self.row[1],self.row[3] = "/seerr","ghcr.io/seerr-team/seerr:latest"
-        self.row[6:8] = ["unowned-services","seerr"]
+        self.row[6:8] = ["homelab-media","seerr"]
         self.assertEqual(compose.container_preferences(self.row),{"LOG_LEVEL":"warn"})
         self.row[3] = "other:latest"
         self.assertEqual(compose.container_preferences(self.row),{})
@@ -1742,7 +1742,7 @@ class ComposeOverrides(unittest.TestCase):
             compose.read_project(self.row[6],[path])
 
     def test_owner_review_limits_merge_redacts_output_and_rejects_map_drift(self):
-        project = "unowned-services"
+        project = "homelab-media"
         directory = compose.ROOTS[0]/project
         first = str(directory/"compose.canonical.json")
         second = str(compose.OVERRIDES[0]/"normalization"/"web.json")

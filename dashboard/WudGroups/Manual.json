@@ -184,7 +184,7 @@
     "group": "applications",
     "repo": "ghcr.io/seerr-team/seerr",
     "tag": "latest",
-    "project": "unowned-services",
+    "project": "homelab-media",
     "service": "seerr",
     "mounts": {
       "/app/config": "local-seerr-data"

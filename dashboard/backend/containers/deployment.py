@@ -44,8 +44,8 @@ PHOTO_DB = "standalone-migration/photoprism-mariadb"
 RESTART_SERVICES = {
     "dashboarr/dashboarr-backend",
     "standalone-migration/qbittorrent",PHOTO_APP,"standalone-migration/flaresolverr",
-    "unowned-services/prowlarr","unowned-services/sonarr","unowned-services/radarr","unowned-services/lidarr",
-    "unowned-services/audiobookshelf","unowned-services/seerr","unowned-services/kavita",
+    "homelab-media/prowlarr","homelab-media/sonarr","homelab-media/radarr","homelab-media/lidarr",
+    "homelab-media/audiobookshelf","homelab-media/seerr","homelab-media/kavita",
 }
 MAPPED_RUNTIME = {
     PHOTO_DB: ("photoprism-mariadb","PhotoPrism will lose database access. Active transactions may roll back."),
@@ -1743,7 +1743,7 @@ def patch_preferences(original,service,values):
 
 
 def canonical_service(target,policy,chain):
-    return (target[8:] in RESTART_SERVICES and target.split("/")[1] in ("unowned-services","standalone-migration")
+    return (target[8:] in RESTART_SERVICES and target.split("/")[1] in ("homelab-media","standalone-migration")
             and policy=="ManualRegistry"
             and (chain in ("Same files","Map has additional layers") or
                  chain=="Reviewed migration" and target=="compose/standalone-migration/flaresolverr"))
@@ -2110,7 +2110,7 @@ def compose_settings(db,rows):
             row = runtime.get(item.get("uid"))
             if not row or row[5]!="healthy" or row[17]:
                 continue
-            if item["owner"]["state"]=="Reviewed migration" or target=="compose/unowned-services/kavita":
+            if item["owner"]["state"]=="Reviewed migration" or target=="compose/homelab-media/kavita":
                 alias_key,options = FILE_ALIASES[service]
                 for state,networks in options.items():
                     if spec.get("networks")==networks:
@@ -2127,7 +2127,7 @@ def compose_settings(db,rows):
             if schedule:=probe_schedule(row):
                 try:
                     item.update(fileProbe=probe_values(spec["healthcheck"]),probeChoices=PROBE_CHOICES,runningProbe=schedule)
-                    item["deployProbe"] = project=="unowned-services" and service in MEDIA_MODELS and item["fileProbe"]==schedule
+                    item["deployProbe"] = project=="homelab-media" and service in MEDIA_MODELS and item["fileProbe"]==schedule
                 except (ValueError,KeyError,AttributeError):
                     pass
             if all(v>0 and v%1048576==0 for v in row[20:22]):
@@ -2169,7 +2169,7 @@ def media_check(app,rows,model,expected):
     import media
     binding = media.endpoint(app,rows)
     row = next(r for r in rows if "container:"+r[0]==binding["uid"])
-    if (not single_service(row,rows) or not standard_policy(row) or row[6:8]!=["unowned-services",app]
+    if (not single_service(row,rows) or not standard_policy(row) or row[6:8]!=["homelab-media",app]
             or row[5]!="healthy" or row[8] or row[23] or row[28] or mapping.alias_changes(row,model)!=[]
             or mapping.service_links(rows,row,{})!=[]):
         raise ValueError("Service health, ownership or dependencies changed.")
@@ -2207,13 +2207,13 @@ def media_plan(db,plan,rows,paths,model,candidate,previous,prior_file=None):
     import media
     from verification import check_zip
     app = plan["name"]
-    if (app not in MEDIA_MODELS or plan["serviceTarget"]!="compose/unowned-services/"+app
+    if (app not in MEDIA_MODELS or plan["serviceTarget"]!="compose/homelab-media/"+app
             or plan["fileChain"] not in ("Same files","Map has additional layers")
             or not media_fields(plan["after"].keys()) or plan["before"].keys()!=plan["after"].keys()
             or plan["before"]!=plan["running"]):
         raise ValueError("Recreation requires matching media service files and current Docker settings.")
     for prefix in ("power","memory","restart"):
-        control.check_recovery(control.latest(db,prefix+"/unowned-services/"+app),"set")
+        control.check_recovery(control.latest(db,prefix+"/homelab-media/"+app),"set")
     if any(m["state"]!="Absent" for m in maintenance.markers().values()):
         raise ValueError("Wait for maintenance requests to clear.")
     service = model["services"][app]
@@ -2259,7 +2259,7 @@ def media_plan(db,plan,rows,paths,model,candidate,previous,prior_file=None):
     backups = media.scheduled_backups(app,binding)
     if (not backups or not 0<=time.time()-backups[0]["time"]<=7*86400 or check_zip(app,backups[0])[0]!="Passed"):
         raise ValueError("A verified scheduled backup from the last seven days is required.")
-    new_hash = mapping.project_config("unowned-services",paths,hashes=True,replacement=candidate.decode())[app]
+    new_hash = mapping.project_config("homelab-media",paths,hashes=True,replacement=candidate.decode())[app]
     if new_hash in (previous,row[19]) or not re.fullmatch("[0-9a-f]{64}",new_hash):
         raise ValueError("Cannot prove the proposed Compose change.")
     return dict(previous=previous,creation=row[19],historical=historical,proposed=new_hash,image=row[2],
@@ -2267,7 +2267,7 @@ def media_plan(db,plan,rows,paths,model,candidate,previous,prior_file=None):
 
 
 def project_peers(rows,app):
-    return sorted(r[0] for r in rows if r[6]=="unowned-services" and r[7]!=app)
+    return sorted(r[0] for r in rows if r[6]=="homelab-media" and r[7]!=app)
 
 
 def compose_up_one(project,paths,service):
@@ -2286,11 +2286,11 @@ def recreate_media(plan,paths,stamps,operation,reverse=False):
             locks.callback(_winapi.CloseHandle,handle)
         if [network.read_config(p)[1] for p in paths]!=stamps:
             raise ValueError("Compose layers changed.")
-        model,hashes,_ = mapping.read_project("unowned-services",paths)
+        model,hashes,_ = mapping.read_project("homelab-media",paths)
         rows = docker()
-        targets = [r for r in rows if r[6:8]==["unowned-services",app] or r[1]=="/local-"+app]
+        targets = [r for r in rows if r[6:8]==["homelab-media",app] or r[1]=="/local-"+app]
         if (hashes[app]!=expected or project_peers(rows,app)!=proof["peers"] or len(targets)>1 or
-                any(r[6:8]!=["unowned-services",app] or r[2]!=proof["image"] or
+                any(r[6:8]!=["homelab-media",app] or r[2]!=proof["image"] or
                     r[19] not in (proof["creation"],proof["previous"],proof["proposed"]) for r in targets)):
             raise ValueError("Deployment identity changed.")
         if not reverse and (not targets or "container:"+targets[0][0]!=plan["uid"] or targets[0][14]!=proof["started"]
@@ -2315,7 +2315,7 @@ def recreate_media(plan,paths,stamps,operation,reverse=False):
             if time.time()>=plan["expires"]:
                 raise ValueError("Approval expired before recreation.")
         operation["attempted"] = True
-        compose_up_one("unowned-services",paths,app)
+        compose_up_one("homelab-media",paths,app)
         rows = docker()
         binding = media_check(app,rows,model,expected)
         if "mem_limit" in plan["before"]:
@@ -2401,10 +2401,10 @@ def proxy_map_plan(db,draft,item,row,restore):
 def saved_media(db):
     # Walk verified edits backwards in memory. Stop at any gap in the shared file's history.
     saves,closed,resolved = {},set(),set()
-    path = mapping.ROOTS[0]/"unowned-services"/"compose.canonical.json"
+    path = mapping.ROOTS[0]/"homelab-media"/"compose.canonical.json"
     data = None
     for rid,body,outcome in db.execute("""SELECT id,plan,outcome FROM control_changes
-            WHERE target='config/unowned-services' ORDER BY id DESC LIMIT 50"""):
+            WHERE target='config/homelab-media' ORDER BY id DESC LIMIT 50"""):
         if rid in resolved:
             continue
         plan = json.loads(body)
@@ -2997,7 +2997,7 @@ def shared_file_plan(db,drafts,rows,services,restore=None):
     for draft in drafts:
         target = draft["target"]
         _,project,name = target.split("/")
-        if project not in ("unowned-services","standalone-migration"):
+        if project not in ("homelab-media","standalone-migration"):
             raise ValueError("Group only file changes in a shared canonical project.")
         part,raw,edited,chain,model,hashes = file_plan(db,draft,snapshot=(rows,services))
         if Path(part["path"])!=chain[0] or chain[0]!=mapping.ROOTS[0]/project/"compose.canonical.json":
@@ -3095,7 +3095,7 @@ def file_plan(db,draft,restore=None,*,snapshot=None):
     if alias:
         values = draft["values"]
         alias_key = next(iter(values))
-        if (target not in ("compose/standalone-migration/flaresolverr","compose/unowned-services/kavita")
+        if (target not in ("compose/standalone-migration/flaresolverr","compose/homelab-media/kavita")
                 or target.endswith("/flaresolverr") and item["owner"]["state"]!="Reviewed migration"
                 or alias_key!=FILE_ALIASES[target.split("/")[-1]][0] or draft.get("recreate")
                 or values[alias_key]!=("Omitted" if restore else "Included")):
@@ -3112,7 +3112,7 @@ def file_plan(db,draft,restore=None,*,snapshot=None):
         values = draft["values"]
         if values.keys()!=(item["probeChoices"] if mapped_probe else PROBE_CHOICES).keys():
             env = {k:v for k,v in values.items() if k in MEDIA_ENV}
-            if (mapped_probe or target not in {"compose/unowned-services/"+app for app in MEDIA_MODELS}
+            if (mapped_probe or target not in {"compose/homelab-media/"+app for app in MEDIA_MODELS}
                     or not media_fields(values.keys())):
                 raise ValueError("Choose all configured health timings.")
             mapping.checked_service(dict(draft,values=env),services)

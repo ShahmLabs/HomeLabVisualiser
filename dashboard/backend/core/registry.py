@@ -916,7 +916,7 @@ def read(db, docker, snapshot, variables_only=False):
                         row["effective"] = observed[key]
                     if key in item.get("fileValues",{}):
                         row.update(fileValue=item["fileValues"][key],fileDiffers=key in item["fileDifferences"])
-                        row["canRecreate"] = (key in ("TZ","S6_VERBOSITY") and target.startswith("compose/unowned-services/")
+                        row["canRecreate"] = (key in ("TZ","S6_VERBOSITY") and target.startswith("compose/homelab-media/")
                                               and target.split("/")[-1] in deployment.MEDIA_MODELS)
                         if target==deployment.PROXY and item.get("portOverride")=="Omitted":
                             row["impact"] = "Shared base file only. The deployment map omits Docker's port override. Recreation is disabled."

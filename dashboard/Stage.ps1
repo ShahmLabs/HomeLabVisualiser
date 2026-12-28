@@ -28,5 +28,7 @@ foreach ($folder in $folders) {
         [IO.File]::Copy($file.FullName, (Join-Path $target.FullName $file.Name))
     }
 }
+$settings = Join-Path $PSScriptRoot '../hlv.local.ini'
+if (Test-Path -LiteralPath $settings) { Copy-Item -LiteralPath $settings -Destination $target.FullName }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'WudGroups') -Destination $target.FullName -Recurse
 $target.FullName

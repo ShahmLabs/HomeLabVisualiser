@@ -33,7 +33,7 @@ BLOCK = ROOT / 'deployment-blocked.json'
 POLICY = json.loads((HERE / 'Manual.json').read_bytes())
 ALPINE = 'sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f'
 EXTERNAL = {
-    'artex': Path(r'C:\Users\LabUser\Documents\ARTEX\docker-compose.yml'),
+    'artex': Path.home() / 'Documents/ARTEX/docker-compose.yml',
     'pocketrisu': Path(r'D:\Docker\Compose\pocketrisu\compose.yaml'),
     'dashboarr': Path(r'D:\Docker\Compose\dashboarr\compose.yaml'),
 }

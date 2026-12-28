@@ -41,3 +41,7 @@ python -m unittest test_wal
 ~~~
 
 The tests use synthetic database pages. No deployed database is opened.
+
+## Network configuration
+
+Copy [hlv.example.ini](hlv.example.ini) to hlv.local.ini before staging. The network collector reads this file beside network.py. HLV_CALLBACK_IP and HLV_DOCKER_ROOT override its values. Local settings are excluded from the release ZIP. Set these variables on the installed host or place its own configuration beside network.py.

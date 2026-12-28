@@ -17,6 +17,8 @@ Recovery: Restore the previous configuration and check local resolution
 Example: Import network from the visualiser runtime
 """
 from collections import defaultdict
+import configparser
+import os
 import ctypes
 import difflib
 import hashlib
@@ -33,8 +35,12 @@ import time
 
 from probe import run
 
-COREFILE = Path("D:/Docker/PrivateDNS/Corefile")
-PROXY_DATA = Path("D:/Docker/Volumes/nginx-proxy-manager/data")
+_settings = configparser.ConfigParser(interpolation=None)
+_settings.read(Path(__file__).with_name("hlv.local.ini"), encoding="utf-8-sig")
+_docker = Path(os.getenv("HLV_DOCKER_ROOT") or _settings.get("network", "docker_root", fallback="D:/Docker"))
+CALLBACK_IP = str(ipaddress.IPv4Address(os.getenv("HLV_CALLBACK_IP") or _settings.get("network", "callback_ip", fallback="192.0.2.3")))
+COREFILE = _docker / "PrivateDNS/Corefile"
+PROXY_DATA = _docker / "Volumes/nginx-proxy-manager/data"
 HOSTNAME = r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*"
 
 
@@ -173,7 +179,7 @@ def ttl_layout(text, digest):
         "callbacks.lab.home.arpa:53 {",
         "errors",
         "reload 30s 5s",
-        "forward . 192.0.2.3:8053",
+        f"forward . {CALLBACK_IP}:8053",
         "}",
     ]
     actual = [line for _,line in content]

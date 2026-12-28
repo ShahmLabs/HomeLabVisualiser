@@ -1,13 +1,13 @@
 import hashlib
 import unittest
 
-from network import ttl_layout, ttl_patch
+from network import CALLBACK_IP, ttl_layout, ttl_patch
 
 CALLBACK = (
     "\ncallbacks.lab.home.arpa:53 {\n"
     "    errors\n"
     "    reload 30s 5s\n"
-    "    forward . 192.0.2.3:8053\n"
+    f"    forward . {CALLBACK_IP}:8053\n"
     "}\n"
 )
 
@@ -78,7 +78,7 @@ class InteractshDNSLayoutTests(unittest.TestCase):
 
     def test_wrong_upstream_rejected(self):
         text = original() + CALLBACK.replace(
-            "192.0.2.3:8053", "192.0.2.4:8053"
+            f"{CALLBACK_IP}:8053", ("192.0.2.4:8053" if CALLBACK_IP != "192.0.2.4" else "192.0.2.5:8053")
         )
         with self.assertRaises(ValueError):
             ttl_layout(text, digest(text))

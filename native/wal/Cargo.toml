@@ -1,0 +1,12 @@
+[package]
+name = "hlv-wal"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "hlv_wal"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.27", features = ["extension-module", "abi3-py311"] }

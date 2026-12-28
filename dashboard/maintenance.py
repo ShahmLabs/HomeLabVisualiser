@@ -37,6 +37,13 @@ import discovery
 from network import fresh
 from network import read_config
 
+try:
+    from hlv_wal import checksum as native_checksum
+except ModuleNotFoundError as exc:
+    if exc.name != "hlv_wal":
+        raise
+    native_checksum = None
+
 ROOT = discovery.WUD_REPORT.parent
 V19 = ROOT / "V19-Automatic"
 HEVC = Path("D:/Services/HEVC/State")
@@ -251,9 +258,12 @@ def webui_snapshot(image,wal):
     a = b = 0
     def checksum(block):
         nonlocal a,b
-        for x,y in struct.iter_unpack(words,block):
-            a = (a+x+b)&0xffffffff
-            b = (b+y+a)&0xffffffff
+        if native_checksum is not None:
+            a, b = native_checksum(bytes(block), words == "<II", a, b)
+        else:
+            for x,y in struct.iter_unpack(words,block):
+                a = (a+x+b)&0xffffffff
+                b = (b+y+a)&0xffffffff
         return struct.pack(">II",a,b)
     if checksum(wal[:24])!=wal[24:32]:
         raise ValueError

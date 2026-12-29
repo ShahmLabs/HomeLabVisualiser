@@ -219,6 +219,83 @@
       "photoprism"
     ]
   },
+  "local-uptime-kuma": {
+    "group": "applications",
+    "repo": "louislam/uptime-kuma",
+    "tag": "2",
+    "local": "local/uptime-kuma-year-badges",
+    "base": "sha256:e88415a90dd2f7efecdbc18de0490aff292764a3ac471531bf1d0481725591bd",
+    "initial": "sha256:d49a07dd9ef56db49aa0ebcf8762421ffb5cbc983b4d56b9c9d11b5a636e7323",
+    "project": "local-monitoring",
+    "service": "uptime-kuma",
+    "mounts": {
+      "/app/data": "D:/Docker/Volumes/uptime-kuma"
+    },
+    "monitors": [
+      74
+    ],
+    "stop": []
+  },
+  "private-coredns": {
+    "group": "applications",
+    "repo": "coredns/coredns",
+    "tag": "1.15.0",
+    "local": "local/coredns-probe",
+    "base": "sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26",
+    "initial": "sha256:72ac66121c747b7cb5fc9034e7f3e93454a01094630f54e3b08e972ce937802d",
+    "project": "private-dns",
+    "service": "coredns",
+    "mounts": {},
+    "monitors": [
+      7,
+      54
+    ],
+    "stop": []
+  },
+  "rustdesk-hbbr": {
+    "group": "applications",
+    "repo": "rustdesk/rustdesk-server",
+    "tag": "latest",
+    "local": "local/rustdesk-probe",
+    "base": "sha256:8ecdab65deb7c84652a626380e31d11a8f1fbafd97916d57f95c20628f943c00",
+    "initial": "sha256:ff4636a57b1a1808a9445856c2c44fde03e6529c8cd78cd83313d48e69b8eba2",
+    "project": "rustdesk",
+    "mounts": {
+      "/root": "D:/Docker/rustdesk/data"
+    },
+    "monitors": [
+      8,
+      9,
+      77,
+      78
+    ],
+    "service": "hbbr",
+    "stop": [
+      "rustdesk-hbbs"
+    ]
+  },
+  "rustdesk-hbbs": {
+    "group": "applications",
+    "repo": "rustdesk/rustdesk-server",
+    "tag": "latest",
+    "local": "local/rustdesk-probe",
+    "base": "sha256:8ecdab65deb7c84652a626380e31d11a8f1fbafd97916d57f95c20628f943c00",
+    "initial": "sha256:ff4636a57b1a1808a9445856c2c44fde03e6529c8cd78cd83313d48e69b8eba2",
+    "project": "rustdesk",
+    "mounts": {
+      "/root": "D:/Docker/rustdesk/data"
+    },
+    "monitors": [
+      8,
+      9,
+      77,
+      78
+    ],
+    "service": "hbbs",
+    "stop": [
+      "rustdesk-hbbr"
+    ]
+  },
   "seerr": {
     "group": "applications",
     "repo": "ghcr.io/seerr-team/seerr",

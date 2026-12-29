@@ -53,7 +53,7 @@ async function test() {
     registry.trigger=Object.fromEntries(input.groups.map(name=>['command.'+name,{type:'command',name,configuration:{auto:false,includebydefault:false}}]));
     const targets=new Set();
     for(const c of rows) {
-        const excluded=c.image.name.startsWith('local/') || c.image.tag.value==='local' ||
+        const excluded=(c.image.name.startsWith('local/') && !input.policy[c.name]?.local) || c.image.tag.value==='local' ||
             ['artex-ghidra-offline-ghidra-1','artex-ghidra-1','artex-gsc','artex-scopesentry','local-interactsh'].includes(c.name) ||
             (['dockge','artex-scopesentry-mongo','artex-scopesentry-redis'].includes(c.name) && !input.policy[c.name]);
         const expected=projected.route(c);
@@ -62,6 +62,40 @@ async function test() {
         assert.deepEqual(ids,excluded?[]:['command.'+expected],c.name);
         assert.equal(getAssociatedTriggerIds({...c,watcher:'another'}).size,0);
         assert.equal(getAssociatedTriggerIds({...c,image:{...c.image,name:'unreviewed'}}).size,0);
+        if (input.policy[c.name]?.local) {
+            const rule=input.policy[c.name];
+            assert.equal(projected.localBuild(c),rule.local);
+            assert.ok(projected.fixedChannel(c.name));
+            // The API serializes absent optional fields as null. Rehydrate the watcher record.
+            const copy=JSON.parse(JSON.stringify(c,(_,value)=>value??undefined));
+            copy.image.digest.repo=rule.initial;
+            const digest='sha256:'+'a'.repeat(64);
+            const registry={getImageManifestDigest:async image=>{
+                assert.equal(image.name,rule.repo);
+                assert.equal(image.tag.value,rule.tag);
+                return {indexDigest:digest,digest:'sha256:'+'b'.repeat(64)};
+            }};
+            const {validate}=require('./dist/model/container');
+            copy.result=await projected.localVersion(copy,registry);
+            const pending=validate(structuredClone(copy));
+            assert.equal(pending.updateAvailable,true);
+            assert.equal(pending.updateKind.kind,'digest');
+            assert.equal(pending.updateKind.remoteValue,digest);
+            assert.equal(copy.image.digest.value,rule.base);
+            copy.image.digest.repo='sha256:'+'c'.repeat(64);
+            copy.image.tag.value='wud-'+digest.slice(7);
+            copy.result=await projected.localVersion(copy,registry);
+            assert.equal(validate(structuredClone(copy)).updateAvailable,false);
+            assert.equal(copy.image.digest.value,digest);
+            const platform={getImageManifestDigest:async (image,pin)=>{
+                if(pin)assert.equal(pin,digest);
+                return {digest:'sha256:'+'b'.repeat(64)};
+            }};
+            copy.result=await projected.localVersion(copy,platform);
+            assert.equal(validate(structuredClone(copy)).updateAvailable,false);
+            copy.image.tag.value='other';
+            await assert.rejects(projected.localVersion(copy,registry),/Unknown local image/);
+        }
         if (input.live) {
             const actual=await get('containers/'+c.id+'/triggers');
             assert.deepEqual(actual.map(t=>t.id),ids,c.name);
@@ -82,7 +116,7 @@ async function test() {
         assert.equal(projected.route({name,watcher:'local',image:{registry:{name:'hub.public'},name:repo}}),group);
         assert.ok(projected.fixedChannel(name));
     }
-    console.log((input.live?'Live':'Staged')+' WUD associations verified: '+targets.size+' registry services, '+input.groups.length+' manual groups, '+(rows.length-targets.size)+' exclusions');
+    console.log((input.live?'Live':'Staged')+' WUD associations verified: '+targets.size+' services, '+input.groups.length+' manual groups, '+(rows.length-targets.size)+' exclusions');
 }
 test().then(()=>process.exit(0)).catch(e=>{console.error(e.message);process.exit(1)});
 '@

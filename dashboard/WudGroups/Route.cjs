@@ -29,16 +29,36 @@ const services = {
     'open-webui': ['webui', 'ghcr.public', 'open-webui/open-webui']
 };
 const manual = require('./Manual.json');
-for (const [name, {group,repo}] of Object.entries(manual)) {
+for (const [name, {group,repo,local}] of Object.entries(manual)) {
     const ghcr = repo.startsWith('ghcr.io/');
     services[name] = [group, ghcr ? 'ghcr.public' : 'hub.public',
-        ghcr ? repo.slice(8) : repo.includes('/') ? repo : 'library/' + repo];
+        local || (ghcr ? repo.slice(8) : repo.includes('/') ? repo : 'library/' + repo)];
 }
 exports.groups = [...new Set(Object.values(services).map(row => row[0]))];
-exports.fixedChannel = name => name === 'dockge' || manual[name]?.repo === 'mongo' ||
+exports.fixedChannel = name => Boolean(manual[name]?.local) || name === 'dockge' || manual[name]?.repo === 'mongo' ||
     ['postgres','redis','mariadb','aio'].includes(manual[name]?.group);
 exports.route = c => {
     const row = services[c?.name];
     if (Array.isArray(row) && c.watcher === 'local' && c.image?.registry?.name === row[1] &&
         c.image.name === row[2]) return row[0];
+};
+
+// Compare the upstream index with the base used for the local build, never with the wrapper image.
+exports.localBuild = c => exports.route(c) && manual[c.name]?.local;
+exports.localVersion = async (c, registry) => {
+    const rule = manual[c.name];
+    const image = c.image;
+    const tag = image.tag.value;
+    const current = image.digest.repo === rule.initial ? rule.base :
+        /^wud-[a-f0-9]{64}$/.test(tag) ? 'sha256:' + tag.slice(4) : undefined;
+    if (!current) throw Error('Unknown local image baseline');
+    const upstream = {...image, name:rule.repo, tag:{value:rule.tag}};
+    const remote = await registry.getImageManifestDigest(upstream);
+    // Some registries only return platform digests. Compare like for like.
+    const digest = remote?.indexDigest || remote?.digest;
+    const installed = remote?.indexDigest ? current : (await registry.getImageManifestDigest(upstream, current))?.digest;
+    if (![digest, installed].every(d => /^sha256:[a-f0-9]{64}$/.test(d))) throw Error('Missing upstream digest');
+    image.digest.watch = true;
+    image.digest.value = installed;
+    return {tag, digest};
 };

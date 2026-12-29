@@ -24,6 +24,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
@@ -32,7 +33,7 @@ MAP = ROOT.parent / 'Canonical-Docker-Deploy/deployment-map.json'
 BLOCK = ROOT / 'deployment-blocked.json'
 POLICY = json.loads((HERE / 'Manual.json').read_bytes())
 DATABASES = {'artex-scopesentry-mongo': 27017, 'artex-scopesentry-redis': 6379}
-ALPINE = 'sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f'
+ARCHIVER = 'python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89'
 EXTERNAL = {
     'dockge': Path(r'D:\Docker\Compose\dockge\compose.yaml'),
     'artex': Path.home() / 'Documents/ARTEX/docker-compose.yml',
@@ -92,7 +93,12 @@ def check_live(name, row):
     require(mounts(row) == rule['mounts'], 'Writable data mapping drift')
     require(not row['HostConfig']['Privileged'], 'Unexpected privileged service')
     image, = json.loads(docker('image', 'inspect', row['Image']))
-    require(any(d.startswith(rule['repo'] + '@sha256:') for d in image['RepoDigests']), 'Repository drift')
+    repo = rule.get('local', rule['repo'])
+    require(any(d.startswith(repo + '@sha256:') for d in image['RepoDigests']), 'Repository drift')
+    if 'local' in rule and row['Image'] != rule['initial']:
+        base = image['Config'].get('Labels', {}).get('org.opencontainers.image.base.digest', '')
+        require(re.fullmatch('sha256:[0-9a-f]{64}', base) and
+                row['Config']['Image'].split('@')[0] == repo + ':wud-' + base[7:], 'Unknown local build')
     return image
 
 
@@ -242,7 +248,48 @@ tar -tf "$1" >/dev/null
 sha256sum "$1" > "$1.sha256"
 sha256sum -c "$1.sha256"'''
         docker('run', '--rm', '--network', 'none', '--pull', 'never', '--mount', mount,
-               '--mount', backup, ALPINE, 'sh', '-ec', script, 'archive', part, timeout=600)
+               '--mount', backup, ARCHIVER, 'sh', '-ec', script, 'archive', part, timeout=600)
+
+
+def build_inputs(name, digest):
+    rule = POLICY[name]
+    base = rule['repo'] + '@' + digest
+    if name == 'local-uptime-kuma':
+        patch = Path(r'D:\Docker\Compose\uptime-kuma\Year-Badges\patch-kuma.js').read_bytes()
+        require(hashlib.sha256(patch).hexdigest() == 'c0126e0268cca88e8208a90e0107f2ca2bb05974695d2f4d6e8a51f5e4ff6f8c',
+                'Kuma patch changed')
+        # Both reviewed bundles have the same single sidebar occurrence and compression checks.
+        patch = patch.replace(b'pkg.version !== "2.5.9"', b'!["2.5.9", "2.5.13"].includes(pkg.version)')
+        files = {'patch-kuma.js': patch}
+        steps = 'USER root\nCOPY patch-kuma.js /tmp/patch-kuma.js\nRUN node /tmp/patch-kuma.js && rm /tmp/patch-kuma.js'
+    else:
+        folder = 'coredns' if name == 'private-coredns' else 'rustdesk'
+        probe = (ROOT / 'BuildSources' / folder / 'health-probe').read_bytes()
+        require(hashlib.sha256(probe).hexdigest() == '8d7bda81758a8b9f7b15dea4994c380b8097d7a4c594568b5b1a1030b567d669',
+                'Health probe changed')
+        files = {'health-probe': probe}
+        steps = 'COPY --chmod=0755 health-probe /health-probe'
+    files['Dockerfile'] = f'FROM {base}\n{steps}\nLABEL org.opencontainers.image.base.digest={digest}\n'.encode()
+    return files
+
+
+def build_local(name, digest, base):
+    repo = POLICY[name]['local']
+    tag = repo + ':wud-' + digest[7:]
+    files = build_inputs(name, digest)
+    command = ['buildx', 'build', '--load', '--network', 'none', '--platform', 'linux/amd64', '-t', tag]
+    with tempfile.TemporaryDirectory() as context:
+        for filename, data in files.items():
+            (Path(context) / filename).write_bytes(data)
+        docker(*command, context, timeout=900)
+    image, = json.loads(docker('image', 'inspect', tag))
+    layers = base['RootFS']['Layers']
+    require(layers and image['RootFS']['Layers'][:len(layers)] == layers and
+            image['Config']['Labels']['org.opencontainers.image.base.digest'] == digest, 'Build base mismatch')
+    pinned, = [d for d in image['RepoDigests'] if d.startswith(repo + '@sha256:')]
+    proof = dict(Inputs={k: hashlib.sha256(v).hexdigest() for k, v in files.items()},
+                 Command=command, Created=image['Created'], Base=base['Id'])
+    return tag + '@' + pinned.split('@')[1], image, proof
 
 
 def audit(service=None):
@@ -255,6 +302,10 @@ def audit(service=None):
             continue
         row = inspect(name)
         check_live(name, row)
+        if 'local' in rule:
+            build_inputs(name, rule['base'])
+            if name == 'local-uptime-kuma':
+                kuma_status()
         result[name] = projection(name, row)
         monitors(rule['monitors'])
     return result
@@ -492,6 +543,18 @@ def stop(name, row):
     require(not inspect(name)['State']['Running'], 'Stop failed')
 
 
+def kuma_status():
+    name = 'local-uptime-kuma'
+    sql = "select slug from status_page where published=1 order by slug"
+    pages = docker('exec', name, 'sqlite3', '-readonly', '/app/data/kuma.db', sql).splitlines()
+    require(pages, 'Kuma status page missing')
+    for slug in pages:
+        docker('exec', name, 'node', '-e',
+               "fetch('http://127.0.0.1:'+process.env.UPTIME_KUMA_PORT+'/api/status-page/'+encodeURIComponent(process.argv[1]))"
+               ".then(r=>r.json()).then(data=>{if(!data.config)process.exit(1)})", slug, timeout=15)
+    return pages
+
+
 def deploy(name, old, new, ref, directory, volume, networks):
     rule = POLICY[name]
     project, service = rule['project'], rule['service']
@@ -499,9 +562,10 @@ def deploy(name, old, new, ref, directory, volume, networks):
     original, _ = resolve(cmd, name)
     previous = old['Image']
     prior, = json.loads(docker('image', 'inspect', previous))
-    rollback = next(d for d in prior['RepoDigests'] if d.startswith(rule['repo'] + '@sha256:'))
+    repo = rule.get('local', rule['repo'])
+    rollback = next(d for d in prior['RepoDigests'] if d.startswith(repo + '@sha256:'))
     old_ref = old['Config']['Image'].split('@')[0]
-    if old_ref.startswith(rule['repo'] + ':'):
+    if old_ref.startswith(repo + ':'):
         rollback = old_ref + '@' + rollback.split('@')[1]
     overlays = {}
     for file, image in [('candidate', ref), ('rollback', rollback)]:
@@ -512,8 +576,13 @@ def deploy(name, old, new, ref, directory, volume, networks):
         require(resolved == dict(original, image=image) and links == networks, 'Overlay changes more than image')
         overlays[file] = command
     (directory / 'deployment-map.before.json').write_bytes(before)
+    if name == 'local-uptime-kuma':
+        pages = kuma_status()
+        beat = monitors([7])
     peers = {n: inspect(n) for n in rule['stop']}
-    for row in peers.values():
+    for peer, row in peers.items():
+        if project == 'rustdesk':
+            check_live(peer, row)
         require(row['State']['Running'] and row['Config']['Labels']['com.docker.compose.project'] == project,
                 'Dependency ownership changed')
     # Storage migrations by PhotoPrism can touch MariaDB as well as the application directory.
@@ -543,6 +612,12 @@ def deploy(name, old, new, ref, directory, volume, networks):
         attempted = True
         docker(*overlays['candidate'], *up, timeout=180)
         wait_service(name, new, networks)
+        if name == 'local-uptime-kuma':
+            require(kuma_status() == pages, 'Kuma status pages changed')
+            deadline = time.monotonic() + 150
+            while monitors([7]) == beat:
+                require(time.monotonic() < deadline, 'Kuma heartbeats stalled')
+                time.sleep(5)
         restart(peers)
         if project not in EXTERNAL:
             require(MAP.read_bytes() == before, 'Deployment map changed')
@@ -604,11 +679,14 @@ def main(name, identity, source, digest, request):
     check_live(name, old)
     require(identity == old['Id'] and not BLOCK.exists(), 'Stale request or deployment breaker')
     if name != 'ollama':
-        docker('image', 'inspect', ALPINE)  # Backup runs with --pull never after stopping the service.
+        docker('image', 'inspect', ARCHIVER)  # Backup runs with --pull never after stopping the service.
     pins = json.loads((HERE / 'Services.json').read_bytes())
     require(pins[name] == projection(name, old), 'Unreviewed Compose changes')
     networks = sorted(old['NetworkSettings']['Networks'])
     target, = json.loads(docker('image', 'inspect', repo + '@' + digest))
+    ref = source + '@' + digest
+    if 'local' in rule:
+        ref, target, proof = build_local(name, digest, target)
     previous, new = old['Image'], target['Id']
     require(new != previous and target['Os'] == 'linux' and target['Architecture'] == 'amd64', 'Invalid candidate')
     if not resolve(canonical(name)[0], name)[0].get('healthcheck'):
@@ -627,6 +705,8 @@ def main(name, identity, source, digest, request):
     require(docker('image', 'inspect', tag, '--format', '{{.Id}}') == previous, 'Recovery tag mismatch')
     record = dict(Container=name, Previous=previous, Candidate=new, RecoveryTag=tag,
                   Backup=volume if name != 'ollama' else 'AWAC', Status='TransactionInProgress')
+    if 'local' in rule:
+        record.update(Upstream=repo + '@' + digest, LocalImage=ref, Build=proof)
     receipt = directory / 'receipt.json'
     if name == 'ollama':
         record['Preset'] = saved
@@ -640,7 +720,7 @@ def main(name, identity, source, digest, request):
         if name == 'ollama':
             ok = run_ollama(new, previous, networks, saved, record)
         else:
-            ok = deploy(name, old, new, source + '@' + digest, directory, volume, networks)
+            ok = deploy(name, old, new, ref, directory, volume, networks)
         wait_service(name, new if ok else previous, networks)
         record['Status'] = 'Healthy' if ok else 'RollbackHealthy'
         write(receipt, record)

@@ -107,6 +107,8 @@ if(!$AddService){
 }
 $routeFiles=@('Route.cjs','Manual.json')
 if(!$AddService){$routeFiles+=@('dist/watchers/providers/docker/Docker.js','dist/triggers/providers/command/Command.js','ui/js/386.e1d93fe4.js')}
+$localBuilds=@($manual.Values | Where-Object local).Count -gt 0
+if($AddService -and $localBuilds){$routeFiles+='dist/watchers/providers/docker/Docker.js'}
 foreach($file in $routeFiles){
     $target="/home/node/app/$file"
     $path=Join-Path $dir (Split-Path $target -Leaf)
@@ -124,6 +126,17 @@ foreach($file in $routeFiles){
             $bytes=docker exec wud node -e "console.log(require('fs').readFileSync('$target').toString('base64'))"
             $body=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($bytes))
             if((Hash $body) -ine $rt[$target]){throw 'Watcher drift'}
+            if($localBuilds -and !$body.Contains('routes.localVersion(container,')){
+                $anchor='async findNewVersion(container, logContainer) {'
+                $body=Edit-One $body $anchor @"
+$anchor
+        const routes = require('/home/node/app/Route.cjs');
+        if (routes.localBuild(container)) {
+            return routes.localVersion(container, getRegistry(container.image.registry.name));
+        }
+"@
+            }
+            if($AddService){break}
             $anchor="if (wudWatchLabelValue !== undefined && wudWatchLabelValue !== '') {"
             $body=Edit-One $body $anchor ("if (containerName === 'nextcloud-aio-mastercontainer') return true;"+[char]10+'    '+$anchor)
             $body=Edit-One $body 'if (wudWatchAttr !== undefined &&' "if (eventName !== 'nextcloud-aio-mastercontainer' && wudWatchAttr !== undefined &&"

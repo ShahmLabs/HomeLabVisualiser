@@ -96,7 +96,7 @@ class Rollback(unittest.TestCase):
 
         def docker(*args, **kwargs):
             if args[:2] == ('image', 'inspect'):
-                return json.dumps([dict(RepoDigests=[policy['repo'] + '@sha256:' + 'a'*64])])
+                return json.dumps([dict(RepoDigests=[policy.get('local', policy['repo']) + '@sha256:' + 'a'*64])])
             if args[:2] == ('volume', 'ls'):
                 return ''
             if args[:2] == ('volume', 'create'):
@@ -129,13 +129,18 @@ class Rollback(unittest.TestCase):
             mapping = [dict(Files=[])]
             path = root / 'map.json'
             path.write_text(json.dumps(mapping))
+            beats = iter([{7: 1}, {7: 2}])
             with patch.multiple(m, MAP=path, docker=docker, inspect=inspect, resolve=resolve,
+                                monitors=lambda ids: next(beats), kuma_status=lambda: ['page'],
                                 canonical=lambda n: (['compose'], path.read_bytes(), mapping, mapping[0]),
                                 check_live=lambda *a: None, check_idle=lambda n: None,
                                 stop=lambda n, row: events.append(('stop', n)),
                                 restart=lambda rows: events.append(('restart', list(rows))),
                                 wait_service=wait, archive=archive):
                 ok = m.deploy(name, inspect(name), 'new', 'candidate', root, 'volume', ['network'])
+            if project == 'rustdesk':
+                self.assertLess(events.index(('stop', policy['stop'][0])), events.index(('snapshot', name)))
+                self.assertIn(('restart', policy['stop']), events)
             self.assertEqual(ok, not failure)
             self.assertIn(('snapshot', name), events)
             if failure == 'backup':

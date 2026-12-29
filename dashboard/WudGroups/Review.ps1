@@ -306,7 +306,7 @@ try{
         }
         elseif(Test-Path $p){throw "Unexpected file $p"}
     }
-    New-Item -ItemType Directory "$backup\maintenance" | Out-Null
+    New-Item -ItemType Directory -Force "$backup\maintenance" | Out-Null
     $windowSource=if($AddService){Read-Text "$v\Window.py"}else{$next["$v\Window.py"]}
     [IO.File]::WriteAllText("$backup\maintenance\Window.py",$windowSource)
     Set-Content "$backup\maintenance\media-kuma.json" '{"wud":{"Monitors":[10,57]}}'

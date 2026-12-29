@@ -72,6 +72,16 @@ class AioSafety(unittest.TestCase):
 
 
 class Rollback(unittest.TestCase):
+    def test_dockge_archive_only_handles_application_data(self):
+        for restore in (False, True):
+            with patch.object(m, 'docker') as docker:
+                m.archive('backup', 'dockge', restore)
+                docker.assert_called_once()
+                args = ' '.join(docker.call_args.args)
+                self.assertIn('type=volume,src=dockge_dockge-data,dst=/data', args)
+                self.assertNotIn('docker.sock', args)
+                self.assertNotIn('DockgeStacks', args)
+
     def exercise(self, name, failure):
         policy = m.POLICY[name]
         service = policy['service']

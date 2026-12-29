@@ -33,6 +33,7 @@ BLOCK = ROOT / 'deployment-blocked.json'
 POLICY = json.loads((HERE / 'Manual.json').read_bytes())
 ALPINE = 'sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f'
 EXTERNAL = {
+    'dockge': Path(r'D:\Docker\Compose\dockge\compose.yaml'),
     'artex': Path.home() / 'Documents/ARTEX/docker-compose.yml',
     'pocketrisu': Path(r'D:\Docker\Compose\pocketrisu\compose.yaml'),
     'dashboarr': Path(r'D:\Docker\Compose\dashboarr\compose.yaml'),
@@ -197,7 +198,10 @@ def window(directory, name, mid=0):
 
 
 def archive(volume, name, restore=False):
-    for number, source in enumerate(POLICY[name]['mounts'].values()):
+    for number, (target, source) in enumerate(POLICY[name]['mounts'].items()):
+        # Dockge owns its data volume. Never restore over the Docker socket or user-managed stacks.
+        if name == 'dockge' and target != '/app/data':
+            continue
         kind = 'bind' if ':/' in source else 'volume'
         mount = f'type={kind},src={source},dst=/data'
         backup = f'type=volume,src={volume},dst=/snapshot'
@@ -224,9 +228,10 @@ sha256sum -c "$1.sha256"'''
                '--mount', backup, ALPINE, 'sh', '-ec', script, 'archive', part, timeout=600)
 
 
-def audit():
+def audit(service=None):
     result = {}
-    for name, rule in POLICY.items():
+    for name in ([service] if service else POLICY):
+        rule = POLICY[name]
         if rule['group'] == 'aio':
             aio_module().preflight(inspect(name))
             monitors(rule['monitors'])
@@ -632,7 +637,7 @@ def main(name, identity, source, digest, request):
 
 if __name__ == '__main__':
     sys.path.insert(0, r'C:\Program Files\HomeLab\AWAC\Controller')
-    if sys.argv[1:] == ['--audit']:
-        print(json.dumps(audit(), indent=2))
+    if sys.argv[1:2] == ['--audit']:
+        print(json.dumps(audit(*sys.argv[2:]), indent=2))
     else:
         main(*sys.argv[1:])

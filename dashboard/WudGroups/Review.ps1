@@ -11,7 +11,7 @@ Component: HomeLabVisualiser
 Maintainer: HomeLab
 Execution: Manual review
 Trigger: Developer
-Parameters: Approve supplies the review digest. Verify checks the installation. ControlsOnly limits the rollout to dashboard controls.
+Parameters: Approve supplies the review digest. Verify checks the installation. ControlsOnly limits the rollout to dashboard controls. AddService registers one reviewed service in an existing group.
 Dependencies: PowerShell 7.5 and WUD
 Permissions: Deployment account with access to the protected service files
 Inputs: Approve, Verify, ControlsOnly, policies and deployment files
@@ -22,7 +22,7 @@ SideEffects: Approved changes may restart WUD and alter scheduled actions.
 Recovery: Use the matching release backup and verify the prior package.
 #>
 #requires -Version 7.5
-param([string]$Approve,[switch]$Verify,[switch]$ControlsOnly)
+param([string]$Approve,[switch]$Verify,[switch]$ControlsOnly,[string]$AddService)
 $ErrorActionPreference='Stop'
 $root='D:\Docker\Maintenance\WUD-Custom-Updates'
 $compose='D:\Docker\Compose\wud'
@@ -46,6 +46,17 @@ $expected=@{
     $overlay='813DBBFCEBFB9B0B2966B54F28AABEE18B7335D8F2FE47654319E70C76D421E7'
     $ledger='5CAAC6810F2744B138F9A31B292CC463F6F147F6925EF5DCE59B5F6D04AF804A'
 }
+if($AddService){
+    if($ControlsOnly){throw 'Select only one rollout'}
+    $approval='C:\Program Files\HomeLab\WUD-dashboard.sha256'
+    $enrolled=Test-Path -LiteralPath $approval
+    $expected[$manifest]=if($enrolled){Read-Text $approval}else{'77634B320BE5ACACB430397D42CB9B1DE0CF6121A87A36191C44B6D320210C0E'}
+    if(!$enrolled -and $Approve){throw 'Register the current reviewed dashboard package first'}
+    $expected[$baseline]='C91DB47DBA2018284E081183B04B486A6526D16C5258D18C0A2510C67FFA0331'
+    $expected[$overlay]='0BC870FB68736936E3C89304485E3EDC9EC8B90D54887F53902BA6BFA1405CA4'
+    $expected[$ledger]='DC81DDB226561AC355431BE98DF529392C6AAB6F9E4ADD865E6A8191BEF73F5A'
+}
+if ((Get-FileHash $manifest).Hash -cne $expected[$manifest]){throw 'Unreviewed dashboard package'}
 $pins=Read-Text $manifest | ConvertFrom-Json -AsHashtable
 foreach($file in $pins.Keys){ $expected["$v\$file"]=$pins[$file] }
 function Assert-Inputs {
@@ -65,19 +76,36 @@ $dir="$root\dashboard-groups"
 $groups=@('indexers','media','libraries','downloads','webui')
 $oldList=ConvertTo-Json -InputObject $groups -Compress
 $manual=Read-Text "$PSScriptRoot\Manual.json"|ConvertFrom-Json -AsHashtable
+if($AddService){
+    $installed=Read-Text "$v\Manual.json"|ConvertFrom-Json -AsHashtable
+    $services=Read-Text "$v\Services.json"|ConvertFrom-Json -AsHashtable
+    $pinsByService=Read-Text "$PSScriptRoot\Services.json"|ConvertFrom-Json -AsHashtable
+    if(!$manual.Contains($AddService) -or !$pinsByService.Contains($AddService) -or $installed.Contains($AddService) -or
+       $manual[$AddService].group -cnotin $installed.Values.group){throw 'Expected a new service in an installed manual group'}
+    $installed[$AddService]=$manual[$AddService]
+    $services[$AddService]=$pinsByService[$AddService]
+    $manual=$installed
+    $next["$v\Services.json"]=$services|ConvertTo-Json -Depth 8
+    $next["$v\Manual.json"]=$manual|ConvertTo-Json -Depth 8
+    $next["$v\Manual.py"]=Read-Text "$PSScriptRoot\Manual.py"
+}
 $groups+=@($manual.Values.group|Sort-Object -Unique)
 $list=ConvertTo-Json -InputObject $groups -Compress
-$service.environment=[ordered]@{}
-$base.Triggers=@($base.Triggers|Where-Object {$_ -like 'WUD_TRIGGER_COMMAND_INVENTORY_*'})
-foreach($g in $groups){
-    $settings=[ordered]@{AUTO='false';INCLUDEBYDEFAULT='false';MODE='simple';TIMEOUT='3600000';CMD="node /home/node/app/Request-ManagedUpdate.cjs $g"}
-    foreach($k in $settings.Keys){
-        $key='WUD_TRIGGER_COMMAND_'+$g.ToUpperInvariant()+'_'+$k
-        $service.environment[$key]=$settings[$k]
-        $base.Triggers+="$key=$($settings[$k])"
+if(!$AddService){
+    $service.environment=[ordered]@{}
+    $base.Triggers=@($base.Triggers|Where-Object {$_ -like 'WUD_TRIGGER_COMMAND_INVENTORY_*'})
+    foreach($g in $groups){
+        $settings=[ordered]@{AUTO='false';INCLUDEBYDEFAULT='false';MODE='simple';TIMEOUT='3600000';CMD="node /home/node/app/Request-ManagedUpdate.cjs $g"}
+        foreach($k in $settings.Keys){
+            $key='WUD_TRIGGER_COMMAND_'+$g.ToUpperInvariant()+'_'+$k
+            $service.environment[$key]=$settings[$k]
+            $base.Triggers+="$key=$($settings[$k])"
+        }
     }
 }
-foreach($file in @('Route.cjs','Manual.json','dist/watchers/providers/docker/Docker.js','dist/triggers/providers/command/Command.js','ui/js/386.e1d93fe4.js')){
+$routeFiles=@('Route.cjs','Manual.json')
+if(!$AddService){$routeFiles+=@('dist/watchers/providers/docker/Docker.js','dist/triggers/providers/command/Command.js','ui/js/386.e1d93fe4.js')}
+foreach($file in $routeFiles){
     $target="/home/node/app/$file"
     $path=Join-Path $dir (Split-Path $target -Leaf)
     if(Test-Path $path){
@@ -89,7 +117,7 @@ foreach($file in @('Route.cjs','Manual.json','dist/watchers/providers/docker/Doc
     }
     switch -Wildcard ($file) {
         'Route.cjs' {$body=Read-Text "$PSScriptRoot\Route.cjs"}
-        'Manual.json' {$body=Read-Text "$PSScriptRoot\Manual.json"}
+        'Manual.json' {$body=if($AddService){$next["$v\Manual.json"]}else{Read-Text "$PSScriptRoot\Manual.json"}}
         '*Docker.js' {
             $bytes=docker exec wud node -e "console.log(require('fs').readFileSync('$target').toString('base64'))"
             $body=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($bytes))
@@ -122,18 +150,32 @@ if (isImageId && containerName === 'ollama' && image.RepoDigests?.some(d => d.st
 $next[$runtime]=$rt|ConvertTo-Json -Depth 10
 $next[$ledger]=$prov|ConvertTo-Json -Depth 50
 $next[$baseline]=$base|ConvertTo-Json -Depth 10
-$next[$overlay]=$cfg|ConvertTo-Json -Depth 10
-$launcher='D0B1FF9479028543834B241555A826886E0131CBF15A26F30B53DA427892F3C6'
-$currentLauncher='3742D84A89395B26A002E5EB763D7E1F5AA6ACAB28F2E626E844D54DC5B382DA'
-foreach($path in @($run,"$v\Assert-WUDV16Readiness.ps1")){
-    $body=Edit-One (Read-Text $path) 'C9D552C1BF5173FB3DC9DA42E98CF777C6135B32F9CFDF6E1E76BCD351ACA905' "$currentLauncher','$launcher"
-    $body=Edit-One $body '-cne $pins[$name]' '-cnotin @($pins[$name])'
-    $body=Edit-One $body '4DDEEA12CEE6E621C99BCE4E078E37F6F59393F3AB6A970462B41121AA4F67BF' '08186829E0E91E5D5A605928509209B0E2D7A73120FD20DCE403052348FE1545'
-    if ($path -eq $run){
-        $anchor='    $authorizationId = ''WUD-V19-'''
-        $body=Edit-One $body $anchor ('    if (!(Test-AiRelease)) { $report.Status=''AwaitingControllerReview''; return }'+[char]10+$anchor)
-        $anchor="    Write-Host 'PASS: package parser, internal fingerprints and protected sources.'"
-        $intake=@'
+if($AddService){
+    $next[$overlay]=Read-Text $overlay
+    $launcher=(Get-FileHash 'C:\Program Files\HomeLab\AWAC\Controller\Start-AWACController.ps1').Hash
+    $mobile='C:\Program Files\HomeLab\AWAC\Mobile\awac-mobile-host.exe'
+    $expected[$mobile]='860F29048F5C41C32F9A512F1896F0A6BE1B85E582FA989BA24BB53E1F21D98E'
+    foreach($path in @($run,"$v\Assert-WUDV16Readiness.ps1")){
+        $body=Read-Text $path
+        if(!$body.Contains("'Controller\Start-AWACController.ps1' = '$launcher'")){throw 'Controller release mismatch'}
+        if(!$body.Contains("'Mobile\awac-mobile-host.exe' = '$($expected[$mobile])'")){
+            $body=Edit-One $body 'EBF834B0FAB8C270B973B9C3AA25EDBD295EFDC0AE0EBE483B5CE28EF7C2DB50' $expected[$mobile]
+        }
+        $next[$path]=$body
+    }
+}else{
+    $next[$overlay]=$cfg|ConvertTo-Json -Depth 10
+    $launcher='D0B1FF9479028543834B241555A826886E0131CBF15A26F30B53DA427892F3C6'
+    $currentLauncher='3742D84A89395B26A002E5EB763D7E1F5AA6ACAB28F2E626E844D54DC5B382DA'
+    foreach($path in @($run,"$v\Assert-WUDV16Readiness.ps1")){
+        $body=Edit-One (Read-Text $path) 'C9D552C1BF5173FB3DC9DA42E98CF777C6135B32F9CFDF6E1E76BCD351ACA905' "$currentLauncher','$launcher"
+        $body=Edit-One $body '-cne $pins[$name]' '-cnotin @($pins[$name])'
+        $body=Edit-One $body '4DDEEA12CEE6E621C99BCE4E078E37F6F59393F3AB6A970462B41121AA4F67BF' '08186829E0E91E5D5A605928509209B0E2D7A73120FD20DCE403052348FE1545'
+        if ($path -eq $run){
+            $anchor='    $authorizationId = ''WUD-V19-'''
+            $body=Edit-One $body $anchor ('    if (!(Test-AiRelease)) { $report.Status=''AwaitingControllerReview''; return }'+[char]10+$anchor)
+            $anchor="    Write-Host 'PASS: package parser, internal fingerprints and protected sources.'"
+            $intake=@'
     # Validate the signed request within its two-minute intake window, before the Docker preflight.
     if ($DashboardId) {
         $allowed = Get-MediaTargets
@@ -143,15 +185,16 @@ foreach($path in @($run,"$v\Assert-WUDV16Readiness.ps1")){
         $dashboardRequest = Read-DashboardRequest $allowed
     }
 '@
-        $body=Edit-One $body $anchor ($intake+[char]10+$anchor)
-        $start=$body.IndexOf('function Get-DashboardCandidate')
-        $end=$body.IndexOf('function Get-TrialAttempts',$start)
-        $body=$body.Substring(0,$start)+(Read-Text "$PSScriptRoot\Receive.ps1")+[char]10+(Read-Text "$PSScriptRoot\Hooks.ps1")+[char]10+(Read-Text "$PSScriptRoot\..\WudMedia.ps1")+[char]10+$body.Substring($end)
+            $body=Edit-One $body $anchor ($intake+[char]10+$anchor)
+            $start=$body.IndexOf('function Get-DashboardCandidate')
+            $end=$body.IndexOf('function Get-TrialAttempts',$start)
+            $body=$body.Substring(0,$start)+(Read-Text "$PSScriptRoot\Receive.ps1")+[char]10+(Read-Text "$PSScriptRoot\Hooks.ps1")+[char]10+(Read-Text "$PSScriptRoot\..\backend\media\WudMedia.ps1")+[char]10+$body.Substring($end)
+        }
+        $null=[scriptblock]::Create($body)
+        $next[$path]=$body
     }
-    $null=[scriptblock]::Create($body)
-    $next[$path]=$body
+    foreach($file in @('Poll.ps1','Window.py','Manual.py','Aio.py','Manual.json','Services.json')){$next["$v\$file"]=Read-Text "$PSScriptRoot\$file"}
 }
-foreach($file in @('Poll.ps1','Window.py','Manual.py','Aio.py','Manual.json','Services.json')){$next["$v\$file"]=Read-Text "$PSScriptRoot\$file"}
 foreach($file in $next.Keys|Where-Object {$_ -like "$v\*"}){ $pins[(Split-Path $file -Leaf)]=Hash $next[$file] }
 $next[$manifest]=$pins|ConvertTo-Json -Depth 5
 $hashes=[ordered]@{}
@@ -162,8 +205,13 @@ $hashes[$run];$hashes["$v\Assert-WUDV16Readiness.ps1"];$hashes[$manifest];$previ
 if($Approve -and $Approve -cne $preview){throw 'Preview changed'}
 Assert-Inputs
 if($Verify -or $Approve){
-    $audit=& 'C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe' -I -B "$PSScriptRoot\Manual.py" --audit
-    if($LASTEXITCODE -or ($audit -join [char]10) -cne $next["$v\Services.json"].Trim()){throw 'Service audit drift'}
+    if($AddService){
+        $audit=& 'C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe' -I -B "$PSScriptRoot\Manual.py" --audit $AddService
+        if($LASTEXITCODE -or ($audit|ConvertFrom-Json -AsHashtable)[$AddService] -cne $services[$AddService]){throw 'Service audit drift'}
+    }else{
+        $audit=& 'C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe' -I -B "$PSScriptRoot\Manual.py" --audit
+        if($LASTEXITCODE -or ($audit -join [char]10) -cne $next["$v\Services.json"].Trim()){throw 'Service audit drift'}
+    }
     & "$PSScriptRoot\TestRoutes.ps1" -Groups $groups -Files $next -Directory $dir
 }
 if(!$Approve){return}
@@ -178,7 +226,7 @@ Assert-DeploymentWindow
 if(!([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Elevated deployment required'}
 if($ControlsOnly){
     $launcher=$currentLauncher
-}elseif((Get-FileHash 'C:\Program Files\HomeLab\AWAC\Controller\Start-AWACController.ps1').Hash -cne $launcher){
+}elseif(!$AddService -and (Get-FileHash 'C:\Program Files\HomeLab\AWAC\Controller\Start-AWACController.ps1').Hash -cne $launcher){
     & "$PSScriptRoot\ReviewController.ps1" -Approve '9CB16CB092F14555CDEF10EC7A1E633587C03B27AA2EC54A2193967882EC397E'
 }
 if((Get-FileHash 'C:\Program Files\HomeLab\AWAC\Controller\Start-AWACController.ps1').Hash -cne $launcher){throw 'Controller drift'}
@@ -221,12 +269,18 @@ try{
     docker cp "wud:$db" "$backup\wud.sqlite"
     if($LASTEXITCODE -or !(Get-Item "$backup\wud.sqlite").Length){throw 'Backup copy failed'}
     New-Item -ItemType Directory -Force $dir | Out-Null
+    $originals=@{}
     foreach($p in $next.Keys){
-        if($expected.ContainsKey($p)){Copy-Item -LiteralPath $p -Destination (Join-Path $backup (Split-Path $p -Leaf))}
+        if($expected.ContainsKey($p)){
+            $originals[$p]=Join-Path $backup ([IO.Path]::GetRelativePath('D:\Docker',$p))
+            New-Item -ItemType Directory -Force (Split-Path $originals[$p]) | Out-Null
+            Copy-Item -LiteralPath $p -Destination $originals[$p]
+        }
         elseif(Test-Path $p){throw "Unexpected file $p"}
     }
     New-Item -ItemType Directory "$backup\maintenance" | Out-Null
-    [IO.File]::WriteAllText("$backup\maintenance\Window.py",$next["$v\Window.py"])
+    $windowSource=if($AddService){Read-Text "$v\Window.py"}else{$next["$v\Window.py"]}
+    [IO.File]::WriteAllText("$backup\maintenance\Window.py",$windowSource)
     Set-Content "$backup\maintenance\media-kuma.json" '{"wud":{"Monitors":[10,57]}}'
     $window=& $python -I -B "$backup\maintenance\Window.py" wud 0
     if($LASTEXITCODE -or $window -notmatch '^[1-9][0-9]*$'){throw 'WUD maintenance failed'}
@@ -244,11 +298,11 @@ try{
     if(!$ControlsOnly){
         & "$v\Assert-WUDV16Readiness.ps1" -ManagedLock $locks[4] -ExpectedPolicySHA256 ((Read-Text "$v\V19Baseline.json"|ConvertFrom-Json).PolicySHA256)
     }
-    & "$PSScriptRoot\Register.ps1" -Release $hashes[$manifest]
+    & "$PSScriptRoot\Register.ps1" -Release $hashes[$manifest] -PreviousRelease $expected[$manifest]
 }catch{
     foreach($p in $written){
         if((Get-FileHash $p).Hash -cne $hashes[$p]){throw "Concurrent change $p"}
-        if($expected.ContainsKey($p)){Copy-Item (Join-Path $backup (Split-Path $p -Leaf)) $p -Force}
+        if($expected.ContainsKey($p)){Copy-Item -LiteralPath $originals[$p] -Destination $p -Force}
         else{Remove-Item -LiteralPath $p}
     }
     if($restart){Start-ReviewedWud}

@@ -62,6 +62,20 @@
     "monitors": [],
     "stop": []
   },
+  "dockge": {
+    "group": "applications",
+    "repo": "louislam/dockge",
+    "tag": "1",
+    "project": "dockge",
+    "service": "dockge",
+    "mounts": {
+      "/app/data": "dockge_dockge-data",
+      "/var/run/docker.sock": "/var/run/docker.sock",
+      "/run/desktop/mnt/host/d/Docker/DockgeStacks": "D:/Docker/DockgeStacks"
+    },
+    "monitors": [],
+    "stop": []
+  },
   "flaresolverr": {
     "group": "applications",
     "repo": "ghcr.io/flaresolverr/flaresolverr",

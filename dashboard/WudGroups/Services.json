@@ -3,6 +3,7 @@
   "databases-postgres-1": "c919485f4a8fcf29efa61d2476a17be8f8774547e7725e8f68077dde9b83082e",
   "databases-redis-1": "9887d6cc585009f4abac5f6521da48a5bbf2f9b766b3b597d82df69264e681fc",
   "dashboarr-backend": "d7749eb065db9f7e1af21019db7c8c08b9b3f172f58fe8d1545599bc5b7133f9",
+  "dockge": "b07073371b25cc37f0f268726bc99de4ba1d2b15138ba2253c5e687b0ea9c22b",
   "flaresolverr": "fb87fb21d9db835f607554cec7ec88a422504be7b169f1890eabe60853e07ca6",
   "local-pocketrisu": "6370583fb8972715f5455e62ac2bff7ddca304e3bc18004a15fcdb7e14e54e77",
   "local-nginx-proxy-manager": "a6920b563f645a2c91f96a61cfc566424dada537b2c652e93813589c26625a62",

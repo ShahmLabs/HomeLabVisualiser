@@ -1,5 +1,7 @@
 {
   "artex-db": "1b157fc38821018b12b98f78c029ee16319745242114c20f6e5cc96e33906de8",
+  "artex-scopesentry-mongo": "9d8e26337d7a945016a9d494960b2ae4bc4a377f62d9c23065a5e9b96e2a6c72",
+  "artex-scopesentry-redis": "043cef5c60133ad88bc7f33e4f9f4442a92aafd43c836c333fe18aa6869e488c",
   "databases-postgres-1": "c919485f4a8fcf29efa61d2476a17be8f8774547e7725e8f68077dde9b83082e",
   "databases-redis-1": "9887d6cc585009f4abac5f6521da48a5bbf2f9b766b3b597d82df69264e681fc",
   "dashboarr-backend": "d7749eb065db9f7e1af21019db7c8c08b9b3f172f58fe8d1545599bc5b7133f9",

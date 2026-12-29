@@ -31,6 +31,7 @@ ROOT = Path(r'D:\Docker\Maintenance\WUD-Custom-Updates')
 MAP = ROOT.parent / 'Canonical-Docker-Deploy/deployment-map.json'
 BLOCK = ROOT / 'deployment-blocked.json'
 POLICY = json.loads((HERE / 'Manual.json').read_bytes())
+DATABASES = {'artex-scopesentry-mongo': 27017, 'artex-scopesentry-redis': 6379}
 ALPINE = 'sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f'
 EXTERNAL = {
     'dockge': Path(r'D:\Docker\Compose\dockge\compose.yaml'),
@@ -60,7 +61,16 @@ def inspect(name):
 
 def healthy(row):
     state = row['State']
-    return state['Running'] and not state['Restarting'] and state.get('Health', {}).get('Status') == 'healthy'
+    if not state['Running'] or state['Restarting']:
+        return False
+    name = row.get('Name', '').lstrip('/')
+    if 'Health' not in state and name in DATABASES:
+        # The original images have no Docker health check. Use the same ping as the update overlay.
+        service = POLICY[name]['service']
+        probe = json.loads((HERE / 'DatabaseHealth.json').read_bytes())['services'][service]['healthcheck']
+        docker('exec', row['Id'], *probe['test'][1:], timeout=10)
+        return True
+    return state.get('Health', {}).get('Status') == 'healthy'
 
 
 def mounts(row):
@@ -103,6 +113,8 @@ def canonical(name):
     if project in EXTERNAL:
         path = EXTERNAL[project]
         entry = dict(Directory=str(path.parent), Files=[str(path)])
+        if name in DATABASES:
+            entry['Files'].extend([str(path.with_name('docker-compose.scopesentry.yml')), str(HERE / 'DatabaseHealth.json')])
     else:
         entry, = [e for e in mapping if e['Project'] == project and rule['service'] in e['Services']]
     command = ['compose', '-p', project, '--project-directory', entry['Directory']]
@@ -156,6 +168,11 @@ def monitors(ids):
 
 
 def check_idle(name):
+    if name in DATABASES:
+        # Keep connected clients online and defer the update until the database is idle.
+        count = docker('exec', name, 'awk', '-v', f'port=:{DATABASES[name]:04X}$',
+                       '$2 ~ port && $4 == "01" {n++} END {print n+0}', '/proc/net/tcp', '/proc/net/tcp6')
+        require(count == '0', 'Active database clients')
     if name.startswith('ollama'):
         require(len(docker('exec', name, 'ollama', 'ps').splitlines()) == 1, 'Models in use')
     if POLICY[name]['group'] == 'postgres':
@@ -639,5 +656,11 @@ if __name__ == '__main__':
     sys.path.insert(0, r'C:\Program Files\HomeLab\AWAC\Controller')
     if sys.argv[1:2] == ['--audit']:
         print(json.dumps(audit(*sys.argv[2:]), indent=2))
+    elif sys.argv[1:2] == ['--check-database']:
+        name, identity = sys.argv[2:]
+        require(name in DATABASES, 'Unknown database')
+        row = inspect(name)
+        require(row['Id'] == identity, 'Database changed')
+        check_live(name, row)
     else:
         main(*sys.argv[1:])

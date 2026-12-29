@@ -22,7 +22,7 @@ SideEffects: Approved changes may restart WUD and alter scheduled actions.
 Recovery: Use the matching release backup and verify the prior package.
 #>
 #requires -Version 7.5
-param([string]$Approve,[switch]$Verify,[switch]$ControlsOnly,[string]$AddService)
+param([string]$Approve,[switch]$Verify,[switch]$ControlsOnly,[string[]]$AddService)
 $ErrorActionPreference='Stop'
 $root='D:\Docker\Maintenance\WUD-Custom-Updates'
 $compose='D:\Docker\Compose\wud'
@@ -80,10 +80,12 @@ if($AddService){
     $installed=Read-Text "$v\Manual.json"|ConvertFrom-Json -AsHashtable
     $services=Read-Text "$v\Services.json"|ConvertFrom-Json -AsHashtable
     $pinsByService=Read-Text "$PSScriptRoot\Services.json"|ConvertFrom-Json -AsHashtable
-    if(!$manual.Contains($AddService) -or !$pinsByService.Contains($AddService) -or $installed.Contains($AddService) -or
-       $manual[$AddService].group -cnotin $installed.Values.group){throw 'Expected a new service in an installed manual group'}
-    $installed[$AddService]=$manual[$AddService]
-    $services[$AddService]=$pinsByService[$AddService]
+    foreach($name in $AddService){
+        if(!$manual.Contains($name) -or !$pinsByService.Contains($name) -or $installed.Contains($name) -or
+           $manual[$name].group -cnotin $installed.Values.group){throw "Expected a new service in an installed manual group: $name"}
+        $installed[$name]=$manual[$name]
+        $services[$name]=$pinsByService[$name]
+    }
     $manual=$installed
     $next["$v\Services.json"]=$services|ConvertTo-Json -Depth 8
     $next["$v\Manual.json"]=$manual|ConvertTo-Json -Depth 8
@@ -163,6 +165,17 @@ if($AddService){
         }
         $next[$path]=$body
     }
+    if($manual.Contains('artex-scopesentry-mongo') -or $manual.Contains('artex-scopesentry-redis')){
+        $next["$v\DatabaseHealth.json"]=Read-Text "$PSScriptRoot\DatabaseHealth.json"
+        if(!$next[$run].Contains('--check-database')){
+            $receive=Read-Text "$PSScriptRoot\Receive.ps1"
+            $start=$receive.IndexOf('    if ($live.Id -cne $r.containerId)')
+            $end=$receive.IndexOf('    $repo = $repos[$r.container]',$start)
+            $old='    if ($live.Id -cne $r.containerId -or $live.State.Health.Status -cne ''healthy'') { throw ''Container changed or unhealthy'' }'
+            $next[$run]=Edit-One $next[$run] $old $receive.Substring($start,$end-$start).TrimEnd()
+            $null=[scriptblock]::Create($next[$run])
+        }
+    }
 }else{
     $next[$overlay]=$cfg|ConvertTo-Json -Depth 10
     $launcher='D0B1FF9479028543834B241555A826886E0131CBF15A26F30B53DA427892F3C6'
@@ -193,7 +206,7 @@ if($AddService){
         $null=[scriptblock]::Create($body)
         $next[$path]=$body
     }
-    foreach($file in @('Poll.ps1','Window.py','Manual.py','Aio.py','Manual.json','Services.json')){$next["$v\$file"]=Read-Text "$PSScriptRoot\$file"}
+    foreach($file in @('Poll.ps1','Window.py','Manual.py','Aio.py','Manual.json','Services.json','DatabaseHealth.json')){$next["$v\$file"]=Read-Text "$PSScriptRoot\$file"}
 }
 foreach($file in $next.Keys|Where-Object {$_ -like "$v\*"}){ $pins[(Split-Path $file -Leaf)]=Hash $next[$file] }
 $next[$manifest]=$pins|ConvertTo-Json -Depth 5
@@ -206,8 +219,10 @@ if($Approve -and $Approve -cne $preview){throw 'Preview changed'}
 Assert-Inputs
 if($Verify -or $Approve){
     if($AddService){
-        $audit=& 'C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe' -I -B "$PSScriptRoot\Manual.py" --audit $AddService
-        if($LASTEXITCODE -or ($audit|ConvertFrom-Json -AsHashtable)[$AddService] -cne $services[$AddService]){throw 'Service audit drift'}
+        foreach($name in $AddService){
+            $audit=& 'C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe' -I -B "$PSScriptRoot\Manual.py" --audit $name
+            if($LASTEXITCODE -or ($audit|ConvertFrom-Json -AsHashtable)[$name] -cne $services[$name]){throw "Service audit drift: $name"}
+        }
     }else{
         $audit=& 'C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe' -I -B "$PSScriptRoot\Manual.py" --audit
         if($LASTEXITCODE -or ($audit -join [char]10) -cne $next["$v\Services.json"].Trim()){throw 'Service audit drift'}

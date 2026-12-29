@@ -54,8 +54,8 @@ async function test() {
     const targets=new Set();
     for(const c of rows) {
         const excluded=c.image.name.startsWith('local/') || c.image.tag.value==='local' ||
-            ['artex-ghidra-offline-ghidra-1','artex-ghidra-1','artex-gsc','artex-scopesentry',
-             'artex-scopesentry-mongo','artex-scopesentry-redis','local-interactsh'].includes(c.name);
+            ['artex-ghidra-offline-ghidra-1','artex-ghidra-1','artex-gsc','artex-scopesentry','local-interactsh'].includes(c.name) ||
+            (['dockge','artex-scopesentry-mongo','artex-scopesentry-redis'].includes(c.name) && !input.policy[c.name]);
         const expected=projected.route(c);
         assert.equal(Boolean(expected),!excluded,c.name);
         const ids=Array.from(getAssociatedTriggerIds(c).keys());
@@ -76,8 +76,12 @@ async function test() {
     }
     assert.equal(projected.route({name:master,watcher:'local',image:{registry:{name:'ghcr.public'},name:'nextcloud-releases/all-in-one'}}),'aio');
     assert.ok(projected.fixedChannel(master));
-    assert.equal(projected.route({name:'dockge',watcher:'local',image:{registry:{name:'hub.public'},name:'louislam/dockge'}}),'applications');
-    assert.ok(projected.fixedChannel('dockge'));
+    for(const [name,repo,group] of [['dockge','louislam/dockge','applications'],
+        ['artex-scopesentry-mongo','library/mongo','applications'],['artex-scopesentry-redis','library/redis','redis']]){
+        if(!input.policy[name])continue;
+        assert.equal(projected.route({name,watcher:'local',image:{registry:{name:'hub.public'},name:repo}}),group);
+        assert.ok(projected.fixedChannel(name));
+    }
     console.log((input.live?'Live':'Staged')+' WUD associations verified: '+targets.size+' registry services, '+input.groups.length+' manual groups, '+(rows.length-targets.size)+' exclusions');
 }
 test().then(()=>process.exit(0)).catch(e=>{console.error(e.message);process.exit(1)});

@@ -46,7 +46,11 @@ function Get-DashboardCandidate($repos) {
     . ([scriptblock]::Create($worker.Substring($first,$worker.IndexOf('if($SelfTest)')-$first)))
     if ($r.container -in 'ollama','ollama-cpu','open-webui' -and !(Test-AiRelease)) {throw 'AI updates staged pending controller review'}
     $live = Get-ContainerInfo $r.container
-    if ($live.Id -cne $r.containerId -or $live.State.Health.Status -cne 'healthy') { throw 'Container changed or unhealthy' }
+    if ($live.Id -cne $r.containerId) { throw 'Container changed' }
+    if ($r.container -cin 'artex-scopesentry-mongo','artex-scopesentry-redis') {
+        & 'C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe' -I -B "$PSScriptRoot\Manual.py" --check-database $r.container $r.containerId
+        if ($LASTEXITCODE) { throw 'Database health check failed' }
+    } elseif ($live.State.Health.Status -cne 'healthy') { throw 'Container unhealthy' }
     $repo = $repos[$r.container]
     $channel = if ($manual.Contains($r.container)) { ':'+$manual[$r.container].tag } elseif ($r.container -ceq 'open-webui') {':main'} else {':latest'}
     if ($r.container -ceq 'local-nginx-proxy-manager') {

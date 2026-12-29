@@ -20,6 +20,31 @@
       "artex-runner"
     ]
   },
+  "artex-scopesentry-mongo": {
+    "group": "applications",
+    "repo": "mongo",
+    "tag": "7.0",
+    "project": "artex",
+    "service": "scopesentry-mongo",
+    "mounts": {
+      "/data/db": "artex_scopesentry-mongo-data",
+      "/data/configdb": "b6206c8f346ec4adc2a47d316765874cba77d17642b5f0f91c9abd4ba3745570"
+    },
+    "monitors": [],
+    "stop": []
+  },
+  "artex-scopesentry-redis": {
+    "group": "redis",
+    "repo": "redis",
+    "tag": "7.2",
+    "project": "artex",
+    "service": "scopesentry-redis",
+    "mounts": {
+      "/data": "artex_scopesentry-redis-data"
+    },
+    "monitors": [],
+    "stop": []
+  },
   "databases-postgres-1": {
     "group": "postgres",
     "repo": "postgres",

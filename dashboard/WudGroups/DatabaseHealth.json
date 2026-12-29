@@ -1,0 +1,26 @@
+{
+  "services": {
+    "scopesentry-mongo": {
+      "volumes": ["mongo-config:/data/configdb"],
+      "healthcheck": {
+        "test": ["CMD", "mongosh", "--quiet", "--norc", "--eval", "quit(db.adminCommand({ping:1}).ok === 1 ? 0 : 1)"],
+        "interval": "30s",
+        "timeout": "10s",
+        "start_period": "30s"
+      }
+    },
+    "scopesentry-redis": {
+      "healthcheck": {
+        "test": ["CMD", "sh", "-ec", "redis-cli --raw ping | grep -qx PONG"],
+        "interval": "30s",
+        "timeout": "5s"
+      }
+    }
+  },
+  "volumes": {
+    "mongo-config": {
+      "external": true,
+      "name": "b6206c8f346ec4adc2a47d316765874cba77d17642b5f0f91c9abd4ba3745570"
+    }
+  }
+}

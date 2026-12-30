@@ -1,3 +1,8 @@
+if (args.Contains("--check-session"))
+{
+    Environment.ExitCode = await SessionRecovery.Check();
+    return;
+}
 var probe = args.Contains("--probe");
 if (!probe && !args.Contains("--with-monitor"))
 {
@@ -10,7 +15,14 @@ if (key.Length != 64) throw new InvalidDataException("Invalid remote key");
 if (args.Contains("--check-config")) return;
 var builder = WebApplication.CreateSlimBuilder();
 builder.WebHost.UseUrls(probe ? "http://127.0.0.1:0" : "http://127.0.0.1:28896");
-if (!probe) builder.Services.AddHostedService<Coordinator>();
+if (!probe)
+{
+    bool session = args.Contains("--session-owner");
+    if (session) builder.Services.AddSingleton<SessionRecovery>();
+    // Acquire the inventory lease before a second instance can launch recovery jobs.
+    builder.Services.AddHostedService<Coordinator>();
+    if (session) builder.Services.AddHostedService(sp => sp.GetRequiredService<SessionRecovery>());
+}
 var app = builder.Build();
 using var state = new DisplayState(probe);
 const string apk = @"D:\AI\MonitorRemote\release\MonitorRemote.apk";

@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 
-sealed class Coordinator : BackgroundService
+sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
 {
     record Check(bool Up, string Detail);
     readonly Dictionary<string, Check> checks = new();
@@ -179,6 +179,15 @@ sealed class Coordinator : BackgroundService
                         ArgumentList = { "-NoProfile", "-NonInteractive", "-File", @"D:\Projects\Assistant\desktop\desktop.ps1" }
                     });
                 });
+        }
+        if (session != null)
+        {
+            var prism = session.PrismState;
+            var editor = session.EditorState;
+            checks["Host/Watch-Prism"] = checks["Task/Monitoring/RecoverPrism"] =
+                new(prism is "Running" or "Closed normally" or "Maintenance", "HLV: " + prism);
+            checks["Host/OpenCode"] = new(ports.Contains(28894) && (editor.StartsWith("Responding") ||
+                editor == "Waiting for idle session"), "HLV: " + editor);
         }
         foreach (string drive in new[] { "C", "D" })
         {

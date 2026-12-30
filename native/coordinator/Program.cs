@@ -30,7 +30,6 @@ if (!probe)
 }
 var app = builder.Build();
 using var state = new DisplayState(probe);
-const string apk = @"D:\AI\MonitorRemote\release\MonitorRemote.apk";
 app.Use(async (context, next) =>
 {
     if (context.Request.Headers.Authorization != "Bearer " + key)
@@ -42,9 +41,7 @@ app.Use(async (context, next) =>
     await next();
 });
 app.MapGet("/", () => Results.Text("Ready"));
-app.MapGet("/status", () => state.Snapshot(ReleaseVersion()));
-app.MapGet("/app.apk", () => File.Exists(apk)
-    ? Results.File(apk, "application/vnd.android.package-archive") : Results.NotFound());
+app.MapGet("/status", () => state.Snapshot(0));
 if (probe)
 {
     await app.StartAsync();
@@ -62,13 +59,3 @@ if (probe)
 app.MapPost("/off", () => state.SetPower(false));
 app.MapPost("/on", () => state.SetPower(true));
 app.Run();
-
-static int ReleaseVersion()
-{
-    try
-    {
-        return File.Exists(apk) && int.TryParse(File.ReadAllText(apk + ".version"), out var code) ? code : 0;
-    }
-    catch (IOException) { return 0; }
-    catch (UnauthorizedAccessException) { return 0; }
-}

@@ -251,8 +251,29 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         catch (Exception ex) { checks[key] = new(false, "Probe retry failed: " + ex.GetType().Name); }
     }
 
+    static Dictionary<string,string> ReadTaskHolds()
+    {
+        const string policy = @"C:\Program Files\HomeLab\Maintenance\Coordinator\HlvWorkloads.py";
+        if (!File.Exists(policy)) return new();
+        using var process = Process.Start(new ProcessStartInfo(@"C:\Program Files\HomeLab\AWAC\Controller\.venv\Scripts\python.exe")
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+            ArgumentList = { "-I", "-B", policy }
+        })!;
+        if (!process.WaitForExit(4000))
+        {
+            process.Kill(true);
+            return new();
+        }
+        if (process.ExitCode != 0) return new();
+        return JsonSerializer.Deserialize<Dictionary<string,string>>(process.StandardOutput.ReadToEnd()) ?? new();
+    }
+
+    Dictionary<string,string>? taskHolds;
+
     void Tasks()
     {
+        taskHolds = null;
         dynamic scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true)!)!;
         try
         {
@@ -330,8 +351,27 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                 {
                     string path = task.Path;
                     int state = task.State, result = task.LastTaskResult;
-                    if (state == 1) continue;
                     string key = "Task" + path.Replace('\\', '/').Substring(8);
+                    if (state == 1)
+                    {
+                        if (key is "Task/AI/Ollama/VerifyInferenceReadiness" or "Task/Services/PhotoPrism/ProcessMetadata"
+                            or "Task/Media/HEVC/CoordinateEncoding")
+                        {
+                            checks[key] = new(false, "Disabled outside a verified workload hold");
+                            if (taskHolds == null)
+                            {
+                                taskHolds = new();
+                                try { taskHolds = ReadTaskHolds(); }
+                                catch (Exception ex) when (ex is IOException or JsonException or System.ComponentModel.Win32Exception or InvalidOperationException)
+                                {
+                                    checks[key] = new(false, "Cannot verify workload hold: " + ex.GetType().Name);
+                                }
+                            }
+                            if (taskHolds.TryGetValue(path, out string? mode))
+                                checks[key] = new(true, "HLV workload hold: " + mode);
+                        }
+                        continue;
+                    }
                     if (key is "Task/Monitoring/Notifications/RunServiceAPI" or "Task/Monitoring/Notifications/RunServiceBridge")
                     {
                         bool api = key.EndsWith("RunServiceAPI");

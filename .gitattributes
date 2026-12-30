@@ -2,3 +2,4 @@ WindowsBroker.ps1 text eol=crlf
 UpdateWatch.ps1 text eol=crlf
 WudMedia.ps1 text eol=lf
 dashboard/WudGroups/* text eol=lf
+native/coordinator/HlvWorkloads.py text eol=lf

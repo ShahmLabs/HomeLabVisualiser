@@ -30,8 +30,9 @@ import stat
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
@@ -878,6 +879,88 @@ def homelab_local_review(id: str, model_id: str="",
     evidence = [dict(ref=k,fact=brief["facts"][k],check=brief["checks"][k],source=brief["provenance"][k])
                 for k in refs]
     return dict(result,topic=topic,ranked=bool(model_id),current=brief["current"],evidence=evidence)
+
+
+DisplayMode = Literal["Simple","Normal","Complex","Sysadmin"]
+# Public switches describe the checked state. The desktop stores some as inverted flags.
+DISPLAY_SWITCHES = {
+    "accelerate":"accelerate", "focusOnly":"focusOnly", "showArrows":"hideArrows",
+    "showRatios":"hideRatios", "spread":"spread", "showCounts":"hideCounts",
+    "showMinimap":"hideMinimap", "mapHealth":"mapHealth", "expandOverview":"expandOverview",
+    "expandContainers":"expandContainers", "showPower":"hidePower", "showTemps":"hideTemps",
+    "showDisks":"hideDisks", "showNetwork":"hideNetwork", "showLatency":"showLatency",
+    "showPeaks":"hidePeaks"
+}
+
+
+def display_preferences():
+    path = ROOT/"display.json"
+    if path.resolve()!=path:
+        raise ToolError("Unexpected link in HLV display preferences.")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        data = {}
+    except (OSError,ValueError) as exc:
+        raise ToolError("Cannot read HLV display preferences.") from exc
+    if (not isinstance(data,dict) or data.get("viewMode","Normal") not in get_args(DisplayMode)
+            or any(type(data.get(key,False)) is not bool for key in DISPLAY_SWITCHES.values())):
+        raise ToolError("Invalid HLV display preferences. Check display.json before saving.")
+    return data
+
+
+def display_values(data):
+    return dict(view_mode=data.get("viewMode","Normal"),
+                switches={k:data.get(key,False)!=key.startswith("hide") for k,key in DISPLAY_SWITCHES.items()})
+
+
+@mcp.tool(annotations=READ)
+def homelab_display() -> dict[str,Any]:
+    """HLV desktop view mode and all 16 display switches for this Windows profile. True means checked."""
+    return dict(display_values(display_preferences()),modes=list(get_args(DisplayMode)))
+
+
+@mcp.tool(annotations=LOCAL)
+async def homelab_set_display(ctx: Context, view_mode: DisplayMode | None=None,
+                               switches: dict[str,StrictBool] | None=None) -> dict[str,Any]:
+    """Set HLV menu visibility and display checkboxes with one approval. Supply only changed keys from homelab_display. Does not grant privileges."""
+    switches = switches or {}
+    if (not switches and view_mode is None) or switches.keys()-DISPLAY_SWITCHES.keys():
+        raise ToolError("Choose a view mode or named switches from homelab_display.")
+    if view_mode is not None and view_mode not in get_args(DisplayMode) or any(type(v) is not bool for v in switches.values()):
+        raise ToolError("Choose an HLV view mode and true or false for each display switch.")
+    data = display_preferences()
+    updates = {DISPLAY_SWITCHES[k]:v!=DISPLAY_SWITCHES[k].startswith("hide") for k,v in switches.items()}
+    if view_mode is not None:
+        updates["viewMode"] = view_mode
+    before = display_values(data)
+    after = display_values({**data,**updates})
+    changes = {k:{"before":before["switches"][k],"after":after["switches"][k]} for k in switches
+               if before["switches"][k]!=after["switches"][k]}
+    if before["view_mode"]!=after["view_mode"]:
+        changes["view_mode"] = {"before":before["view_mode"],"after":after["view_mode"]}
+    updates = {k:v for k,v in updates.items() if v!=data.get(k,"Normal" if k=="viewMode" else False)}
+    if not changes:
+        return dict(applied=False,reason="Already set",**before)
+    if not await confirm(ctx,"Change these HLV display preferences?",changes):
+        return dict(applied=False,reason="Confirmation declined")
+    try:
+        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_TEMPORARY
+        with os.fdopen(os.open(ROOT/"display.lock",flags),"wb"):
+            current = display_preferences()
+            if any(current.get(k)!=data.get(k) for k in updates):
+                raise ToolError("Display preferences changed during approval. Review the current choices.")
+            current.update(updates)
+            temp = tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=ROOT,prefix="display-",suffix=".new",delete=False)
+            try:
+                with temp:
+                    json.dump(current,temp,ensure_ascii=False,allow_nan=False)
+                Path(temp.name).replace(ROOT/"display.json")
+            finally:
+                Path(temp.name).unlink(missing_ok=True)
+    except (OSError,ValueError) as exc:
+        raise ToolError("Cannot save HLV display preferences. Check for an active save or invalid file.") from exc
+    return dict(applied=True,**display_values(current))
 
 
 @mcp.tool(annotations=READ)

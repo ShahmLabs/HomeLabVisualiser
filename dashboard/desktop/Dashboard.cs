@@ -790,6 +790,7 @@ partial class Dashboard : Form {
     }
 
     Panel preferences;
+    Action refreshPreferenceLinks;
     static string PageName(string key) { return key=="Settings"?"Configuration":key=="Preferences"?"Settings":key; }
     static readonly string[] Levels={"Simple","Normal","Complex","Sysadmin"};
     int level;
@@ -807,12 +808,46 @@ partial class Dashboard : Form {
 
     Obj display=new Obj();
     string DisplayFile { get { return Path.Combine(DataFolder,"display.json"); } }
-    void InitDisplay() {
-        if(training) return;
-        try { if(File.Exists(DisplayFile)) display=Json.Parse(File.ReadAllText(DisplayFile))??new Obj(); }
-        catch(Exception ex) {
+    DateTime displayStamp;
+    Obj ReadDisplay() {
+        try {
+            var stamp=File.GetLastWriteTimeUtc(DisplayFile);
+            if(stamp==displayStamp) return null;
+            var data=File.Exists(DisplayFile) ? Json.Parse(File.ReadAllText(DisplayFile)) : new Obj();
+            displayStamp=stamp;
+            return data;
+        } catch(Exception ex) {
             if(!(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException)) throw;
+            return null;
         }
+    }
+    static void SaveDisplay(string file,Obj changes) {
+        var dir=Path.GetDirectoryName(file);
+        using(var guard=new FileStream(Path.Combine(dir,"display.lock"),FileMode.CreateNew,
+                FileAccess.Write,FileShare.None,4096,FileOptions.DeleteOnClose)) {
+            Obj saved;
+            try { saved=File.Exists(file) ? Json.Parse(File.ReadAllText(file)) : new Obj(); }
+            catch(ArgumentException ex) { throw new IOException("Invalid display preferences",ex); }
+            catch(InvalidOperationException ex) { throw new IOException("Invalid display preferences",ex); }
+            if(saved==null) throw new IOException("Invalid display preferences");
+            foreach(var item in changes) saved[item.Key]=item.Value;
+            var temp=Path.Combine(dir,Path.GetRandomFileName());
+            try {
+                File.WriteAllText(temp,Json.Encode(saved));
+                if(File.Exists(file)) File.Replace(temp,file,null);
+                else File.Move(temp,file);
+            } finally { if(File.Exists(temp)) File.Delete(temp); }
+        }
+    }
+    void ApplyDisplay(Obj next) {
+        if(display.Yes("spread")!=next.Yes("spread")) {
+            individual=spread=next.Yes("spread");
+            detailMode.Text=individual?"Group nodes":"All nodes";
+            spreadMode.Text=spread?"Compact":"Expand";
+            shift=PointF.Empty; zoom=1;
+        }
+        display=next; graphFallback=false;
+        if(!display.Yes("accelerate")) ReleaseGraphLayer();
     }
     static void SaveAiPause(string dir, HashSet<string> before, HashSet<string> after) {
         if(before.SetEquals(after)) return;
@@ -940,8 +975,12 @@ partial class Dashboard : Form {
         var monitor=command("Monitoring",131,475,144);
         var ai=command("Local AI",285,475,109);
         var admin=command("Admin session",404,475,162);
-        admin.Visible=ShowPageLink("Settings");
-        monitor.Visible=ai.Visible=level>=1;
+        refreshPreferenceLinks=delegate {
+            admin.Visible=ShowPageLink("Settings");
+            monitor.Visible=ai.Visible=level>=1;
+        };
+        refreshPreferenceLinks();
+        f.Disposed+=delegate { refreshPreferenceLinks=null; };
         describe(defaults,"Preview the original display settings. Choose Save to keep them.");
         describe(cancel,"Undo unsaved changes to these options.");
         describe(save,"Apply these display settings to your Windows profile.");
@@ -965,19 +1004,13 @@ partial class Dashboard : Form {
             var next=options.ToDictionary(x=>x.Key,x=>(object)(x.Value.Checked!=(bool)x.Value.Tag));
             next["viewMode"]=Levels[level];
             if(display.ContainsKey("mapLayouts")) next["mapLayouts"]=display["mapLayouts"];
-            try { File.WriteAllText(DisplayFile,Json.Encode(next)); }
+            var changes=options.Keys.Where(k=>next.Yes(k)!=display.Yes(k)).ToDictionary(k=>k,k=>next[k]);
+            try { SaveDisplay(DisplayFile,changes); }
             catch(Exception ex) {
                 if(!(ex is IOException || ex is UnauthorizedAccessException)) throw;
                 note.Text="Could not save these preferences. Check access to the local data folder."; return;
             }
-            if(display.Yes("spread")!=next.Yes("spread")) {
-                individual=spread=next.Yes("spread");
-                detailMode.Text=individual?"Group nodes":"All nodes";
-                spreadMode.Text=spread?"Compact":"Expand";
-                shift=PointF.Empty; zoom=1;
-            }
-            display=next; graphFallback=false;
-            if(!display.Yes("accelerate")) ReleaseGraphLayer();
+            ApplyDisplay(next);
             note.Text="Display preferences saved for this Windows profile.";
         };
         return f;
@@ -986,7 +1019,7 @@ partial class Dashboard : Form {
     public Dashboard() : this(false) { }
     Dashboard(bool sample) {
         training=sample;
-        InitDisplay();
+        if(!training) display=ReadDisplay()??new Obj();
         Theme(this);
         Font=TextFont; Text="HLV"; BackColor=Paper; ForeColor=Ink;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -1049,10 +1082,17 @@ partial class Dashboard : Form {
             }
             rail.ResumeLayout();
         };
+        Action<int> selectMode=delegate(int selected) {
+            mode.SelectedIndex=level=selected;
+            rail.AutoScrollPosition=Point.Empty;
+            layoutRail();
+            if(!ShowPageLink(page)) Navigate("Overview");
+            else if(refreshPreferenceLinks!=null) refreshPreferenceLinks();
+        };
         mode.SelectionChangeCommitted+=delegate {
             var next=new Obj(display);
             next["viewMode"]=Levels[mode.SelectedIndex];
-            try { File.WriteAllText(DisplayFile,Json.Encode(next)); }
+            try { SaveDisplay(DisplayFile,new Obj{{"viewMode",Levels[mode.SelectedIndex]}}); }
             catch(Exception ex) {
                 if(!(ex is IOException || ex is UnauthorizedAccessException)) throw;
                 mode.SelectedIndex=level;
@@ -1060,11 +1100,7 @@ partial class Dashboard : Form {
                 return;
             }
             display=next;
-            level=mode.SelectedIndex;
-            rail.AutoScrollPosition=Point.Empty;
-            layoutRail();
-            if(!ShowPageLink(page)) Navigate("Overview");
-            else if(page=="Preferences") Navigate(page);
+            selectMode(mode.SelectedIndex);
         };
         rail.Resize+=delegate { layoutRail(); };
         layoutRail();
@@ -1085,7 +1121,7 @@ partial class Dashboard : Form {
         CreateCounters();
         CreateCharts();
         InitGrid();
-        BindNavigation();
+        BindNavigation(selectMode);
     }
     void BindLiveToolbar() {
         testProbe.Click+=delegate {
@@ -1348,7 +1384,7 @@ partial class Dashboard : Form {
             Filter(); Arrange();
         };
     }
-    void BindNavigation() {
+    void BindNavigation(Action<int> selectMode) {
         refresh.Click+=delegate { if(training) TourAction(); else Reload(true); };
         search.TextChanged+=delegate {
             offset=0;
@@ -1369,6 +1405,16 @@ partial class Dashboard : Form {
             OfferTour();
         };
         timer.Tick+=delegate {
+            // Do not replace an open preferences form with unsaved edits.
+            if(!training && preferences==null && Enabled && WindowState!=FormWindowState.Minimized) {
+                var updated=ReadDisplay();
+                if(updated!=null) {
+                    ApplyDisplay(updated);
+                    int selected=Array.IndexOf(Levels,display.Str("viewMode","Normal"));
+                    if(selected<0) selected=1;
+                    if(level!=selected) selectMode(selected);
+                }
+            }
             if(nextResume>0 && Now>=nextResume) AlertLabel();
             if(WindowState!=FormWindowState.Minimized || notifications.scope!="") Reload(false);
         };

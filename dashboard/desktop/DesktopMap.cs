@@ -328,7 +328,7 @@ partial class Dashboard {
         }
         var next=new Obj(display);
         next["mapLayouts"]=layouts;
-        try { System.IO.File.WriteAllText(DisplayFile,Json.Encode(next)); }
+        try { SaveDisplay(DisplayFile,new Obj{{"mapLayouts",layouts}}); }
         catch(Exception ex) {
             if(!(ex is System.IO.IOException || ex is UnauthorizedAccessException)) throw;
             footer.Text="Could not save the map layout. Check access to the local data folder."; return;

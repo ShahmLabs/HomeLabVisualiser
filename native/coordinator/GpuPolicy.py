@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import sys
 import time
 import traceback
@@ -58,6 +59,73 @@ def decide(previous, now, playing, ram, gpu, residency, receipt):
     return 'Waiting for 4B'
 
 
+def owned_running(adapter, owner):
+    current = adapter.worker()
+    if current['Id'] != owner:
+        raise RuntimeError('WhisperSubs pause owner changed')
+    state = current['State']
+    if state['OOMKilled'] or (not state['Running'] and (state['Status'] != 'exited' or state['ExitCode'] != 0)):
+        raise RuntimeError('WhisperSubs did not exit cleanly')
+    if state['Running'] and (state['Status'] != 'running' or state['Paused'] or state['Restarting']):
+        raise RuntimeError('WhisperSubs is not available for a transition')
+    return state['Running']
+
+
+def stop_worker(adapter, owner):
+    if not owned_running(adapter, owner):
+        return
+    try:
+        adapter.docker('stop', '--timeout', '25', owner)
+    except (OSError, subprocess.SubprocessError):
+        # A lost reply is ambiguous. Only accept a verified clean exit of this same worker.
+        if owned_running(adapter, owner):
+            raise
+        return
+    if owned_running(adapter, owner):
+        raise RuntimeError('WhisperSubs is still running')
+
+
+def manage_reservation(adapter, owner, boundary, sample, resume):
+    try:
+        was_running = owned_running(adapter, owner)
+        if not resume:
+            # Controller recovery can reopen admission during a reservation.
+            boundary.pause()
+        if boundary.active():
+            adapter.publish(sample, 'Draining whisper')
+            return
+        if not resume and was_running:
+            adapter.kuma(True)
+            latest = adapter.controller('AWAC-Production', 'native-storage-status')
+            telemetry = adapter.controller('AWAC-Telemetry', 'telemetry')
+            if latest['fenced'] or not latest['gateway']['admitting'] or telemetry.get('Training lease') != 'None recorded':
+                raise RuntimeError('Maintenance or training began during reservation')
+            large = large_loaded(telemetry['Native residency'])
+            resume = not large and (not adapter.gaming() or latest['gateway']['active'])
+            if not resume:
+                if not boundary.paused():
+                    adapter.publish(sample, 'Draining whisper')
+                    return
+                stop_worker(adapter, owner)
+        if resume:
+            if not owned_running(adapter, owner):
+                adapter.docker('start', owner)
+            adapter.healthy(owner)
+            boundary.restore(False)
+    except Exception:
+        # Keep the receipt for recovery. Never restart an abnormal exit.
+        adapter.kuma(False)
+        raise
+    if resume:
+        adapter.kuma(False)
+        RECEIPT.unlink()
+    elif was_running:
+        record = json.loads(RECEIPT.read_bytes())
+        record.update(gpu_free_before_mib=sample['gpuMiB'], gpu_free_after_mib=adapter.gpu_free())
+        adapter.save_receipt(record)
+    adapter.publish(sample, 'Normal' if resume else 'Whisper paused')
+
+
 def run(adapter):
     api = adapter.API()
     lock = api.CreateFileW(r'D:\Docker\Maintenance\WUD-Custom-Updates\managed-update.lock',
@@ -93,30 +161,8 @@ def run(adapter):
         sample = dict(at=now, ramMiB=ram, gpuMiB=available, gaming=playing, large=large)
         stage = decide(previous, now, playing, ram, available, telemetry, record)
         if record is not None:
-            owner = record['worker']
-            current_worker = adapter.worker()
-            if current_worker['Id'] != owner:
-                adapter.kuma(False)
-                raise RuntimeError('WhisperSubs pause owner changed')
-            state = current_worker['State']
-            if not state['Running'] and (state['Status'] != 'exited' or state['ExitCode'] != 0 or state['OOMKilled']):
-                raise RuntimeError('WhisperSubs did not exit cleanly')
             boundary = adapter.Boundary(STATE / 'whisper.db')
-            if stage != 'Resume whisper':
-                # Controller recovery can reopen admission while our reservation still exists.
-                boundary.pause()
-            if boundary.active():
-                adapter.publish(sample, 'Draining whisper')
-            elif stage == 'Resume whisper':
-                adapter.restore(owner, boundary)
-                adapter.publish(sample, 'Normal')
-            elif current_worker['State']['Running']:
-                if boundary.paused():
-                    adapter.stop_worker(owner, boundary, sample)
-                else:
-                    adapter.publish(sample, 'Draining whisper')
-            else:
-                adapter.publish(sample, stage)
+            manage_reservation(adapter, record['worker'], boundary, sample, stage == 'Resume whisper')
             return
         if not large and stage in ('Return to 4B', 'Pause whisper') and any(
                 gate.get('active') != 0 or gate.get('closed') is not False
@@ -148,10 +194,7 @@ def run(adapter):
             with RECEIPT.open('x', encoding='utf-8') as stream:
                 json.dump({'worker': owner, 'started': time.time()}, stream)
             db.execute('UPDATE gate SET closed=1 WHERE id=1')
-        if not boundary.paused():
-            adapter.publish(sample, 'Draining whisper')
-            return
-        adapter.stop_worker(owner, boundary, sample)
+        manage_reservation(adapter, owner, boundary, sample, False)
     finally:
         api.CloseHandle(lock)
 

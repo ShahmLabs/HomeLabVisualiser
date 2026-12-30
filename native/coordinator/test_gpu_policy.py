@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import GpuPolicy as policy
 
@@ -35,25 +35,30 @@ class ReservationTests(unittest.TestCase):
         policy.SAMPLE.write_text('{')
         policy.run(self.adapter)
         self.boundary.pause.assert_called_once()
-        self.adapter.restore.assert_not_called()
+        self.boundary.restore.assert_not_called()
         self.assertEqual(self.adapter.publish.call_args.args[1],'Whisper paused')
         self.lease['Native residency'].update(profile='normal',state='unloaded')
         self.adapter.gaming.return_value = True
         policy.run(self.adapter)
-        self.adapter.restore.assert_not_called()
+        self.boundary.restore.assert_not_called()
         self.adapter.gaming.return_value = False
         policy.run(self.adapter)
-        self.adapter.restore.assert_called_once_with('owner',self.boundary)
+        self.adapter.docker.assert_called_once_with('start', 'owner')
+        self.adapter.healthy.assert_called_once_with('owner')
+        self.boundary.restore.assert_called_once_with(False)
+        self.assertFalse(policy.RECEIPT.exists())
 
     def test_do_not_interrupt_an_active_ticket(self):
-        self.adapter.worker.return_value['State']['Running'] = True
+        state = self.running_worker()
+        self.adapter.docker.side_effect = lambda *args: state.update(Running=False, Status='exited')
         self.boundary.active.return_value = True
         policy.run(self.adapter)
-        self.adapter.stop_worker.assert_not_called()
+        self.adapter.docker.assert_not_called()
         self.assertEqual(self.adapter.publish.call_args.args[1],'Draining whisper')
         self.boundary.active.return_value = False
         policy.run(self.adapter)
-        self.adapter.stop_worker.assert_called_once()
+        self.adapter.docker.assert_called_once_with('stop','--timeout','25','owner')
+        self.adapter.save_receipt.assert_called_once()
 
     def test_reject_abnormal_exit_and_foreign_owner(self):
         for status in ({'ExitCode':1},{'ExitCode':0,'OOMKilled':True}):
@@ -63,9 +68,82 @@ class ReservationTests(unittest.TestCase):
         self.adapter.worker.return_value['Id'] = 'replacement'
         with self.assertRaisesRegex(RuntimeError,'owner changed'):
             policy.run(self.adapter)
-        self.adapter.stop_worker.assert_not_called()
-        self.adapter.restore.assert_not_called()
+        self.adapter.docker.assert_not_called()
+        self.boundary.restore.assert_not_called()
         self.assertEqual(self.adapter.API().CloseHandle.call_count,3)
+
+    def running_worker(self):
+        state = self.adapter.worker.return_value['State']
+        state.update(Running=True, Status='running', Paused=False, Restarting=False, Health={'Status':'healthy'})
+        return state
+
+    def test_failed_stop_is_visible_without_restarting_the_worker(self):
+        state = self.running_worker()
+        self.adapter.docker.side_effect = lambda *args: state.update(Running=False, Status='exited', ExitCode=137)
+        with self.assertRaisesRegex(RuntimeError,'cleanly'):
+            policy.run(self.adapter)
+        self.adapter.docker.assert_called_once_with('stop','--timeout','25','owner')
+        self.assertEqual(self.adapter.kuma.call_args_list, [call(True), call(False)])
+        self.adapter.publish.assert_not_called()
+        self.boundary.restore.assert_not_called()
+        self.assertTrue(policy.RECEIPT.exists())
+
+    def test_training_start_and_new_ticket_block_stop(self):
+        self.running_worker()
+        self.adapter.kuma.side_effect = lambda pause: self.lease.update({'Training lease':'active'})
+        with self.assertRaisesRegex(RuntimeError,'training'):
+            policy.run(self.adapter)
+        self.lease['Training lease'] = 'None recorded'
+        self.adapter.kuma.side_effect = None
+        self.boundary.paused.return_value = False
+        policy.run(self.adapter)
+        self.adapter.docker.assert_not_called()
+        self.assertEqual(self.adapter.publish.call_args.args[1], 'Draining whisper')
+
+    def test_failed_start_keeps_receipt_and_gate_until_healthy(self):
+        self.lease['Native residency'].update(profile='normal',state='unloaded')
+        self.adapter.healthy.side_effect = RuntimeError('not healthy')
+        with self.assertRaisesRegex(RuntimeError, 'not healthy'):
+            policy.run(self.adapter)
+        self.adapter.kuma.assert_called_once_with(False)
+        self.boundary.restore.assert_not_called()
+        self.assertTrue(policy.RECEIPT.exists())
+        self.running_worker()
+        self.adapter.healthy.side_effect = None
+        policy.run(self.adapter)
+        self.adapter.docker.assert_called_once_with('start', 'owner')
+        self.boundary.restore.assert_called_once_with(False)
+        self.assertFalse(policy.RECEIPT.exists())
+
+    def test_lost_docker_reply_uses_observed_exit_without_repeating_stop(self):
+        state = self.running_worker()
+
+        def stop(*args):
+            state.update(Running=False, Status='exited')
+            raise TimeoutError()
+
+        self.adapter.docker.side_effect = stop
+        policy.run(self.adapter)
+        self.adapter.docker.assert_called_once_with('stop','--timeout','25','owner')
+        self.adapter.kuma.assert_called_once_with(True)
+        self.adapter.save_receipt.assert_called_once()
+        self.assertEqual(self.adapter.publish.call_args.args[1], 'Whisper paused')
+
+    def test_worker_replaced_while_stopping_is_never_restarted(self):
+        self.running_worker()
+        self.adapter.docker.side_effect = lambda *args: self.adapter.worker.return_value.update(Id='other')
+        with self.assertRaisesRegex(RuntimeError, 'owner changed'):
+            policy.run(self.adapter)
+        self.adapter.docker.assert_called_once_with('stop','--timeout','25','owner')
+        self.boundary.restore.assert_not_called()
+        self.assertTrue(policy.RECEIPT.exists())
+
+    def test_manual_pause_is_left_alone(self):
+        self.running_worker().update(Paused=True, Status='paused')
+        with self.assertRaisesRegex(RuntimeError, 'not available'):
+            policy.run(self.adapter)
+        self.adapter.docker.assert_not_called()
+        self.boundary.restore.assert_not_called()
 
     def test_competing_work_blocks_policy(self):
         self.adapter.API().CreateFileW.return_value = None

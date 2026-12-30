@@ -13,6 +13,12 @@ The [operator guide](dashboard/docs/README.md) includes setup, command examples,
 
 The [desktop client](dashboard/desktop), [web UI](dashboard/web), [backend](dashboard/backend), [MCP server](dashboard/mcp) and [Windows collectors](dashboard/windows) share one release. Edit these sources directly. [Operations](dashboard/operations) contains installation, recovery and review scripts.
 
+## Home Link recovery
+
+The independent [display check](native/setup/Watch-HomeLink.ps1) verifies the HLV session, the authenticated local display status and the private gateway on port 9446. If the session is absent it can request the registered MonitorSession task up to three times in 30 minutes. A disabled or already starting task stays untouched.
+
+Build [HomeLinkCheck.cs](native/setup/HomeLinkCheck.cs) as a .NET Framework x64 Windows application named HLV.HomeLinkCheck.exe. Place it beside Watch-HomeLink.ps1 and a local display-host.txt containing only the private DNS name. Keep this directory in the signed-in user’s local HomeLab configuration. Run the executable with `--check` to validate the routes without requesting recovery. The existing limited CheckMonitorRemote task runs this executable every two minutes and keeps its name for Kuma history. The display key stays in the protected MonitorRemote installation directory.
+
 ## Build and test
 
 Run these commands in PowerShell 7 from the repository root. [Stage.ps1](dashboard/Stage.ps1) copies the current sources to a new temporary directory with the filenames expected by the installer. Stage again after editing. The original sources stay in place.

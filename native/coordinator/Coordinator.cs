@@ -214,6 +214,19 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
         return await output;
     }
 
+    async Task<bool> ExpectedProxyStandby(CancellationToken token)
+    {
+        try
+        {
+            using var response = await http.GetAsync("http://127.0.0.1:9010/health", token);
+            if (response.StatusCode != System.Net.HttpStatusCode.ServiceUnavailable) return false;
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+            return body.RootElement.TryGetProperty("error", out var error) &&
+                error.GetString() == "[Errno -2] Name or service not known";
+        }
+        catch (Exception) when (!token.IsCancellationRequested) { return false; }
+    }
+
     async Task Containers(bool? large, bool gaming, CancellationToken token)
     {
         var rows = (await Docker(token, "ps", "-a", "--no-trunc", "--format",
@@ -224,10 +237,20 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
         var owned = File.Exists(file) ? JsonSerializer.Deserialize<HashSet<string>>(File.ReadAllText(file))! : new();
         var worker = rows.FirstOrDefault(r => r[1] == "local-whispersubs-gpu-worker");
         bool held = false;
-        if (worker != null && worker[2] == "exited" && File.Exists(receipt) && (large == true || gaming))
+        if (worker != null && worker[2] == "exited" && worker[3].StartsWith("Exited (0)") &&
+            File.Exists(receipt) && (large == true || gaming))
         {
-            using var state = JsonDocument.Parse(File.ReadAllText(receipt));
-            held = state.RootElement.GetProperty("worker").GetString() == worker[0];
+            try
+            {
+                using var state = JsonDocument.Parse(File.ReadAllText(receipt));
+                held = state.RootElement.GetProperty("worker").GetString() == worker[0] &&
+                    state.RootElement.GetProperty("monitors").Deserialize<int[]>() is [110, 111];
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException)
+            {
+                // A missing or malformed receipt must not suppress unrelated Docker checks.
+                held = false;
+            }
         }
         if (!once && owned.RemoveWhere(id => !rows.Any(row => row[0] == id)) != 0)
             Save("paused.json", owned);
@@ -237,7 +260,8 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
             bool healthy = state == "running" && !status.Contains("(unhealthy)");
             bool idle = (name is "nextcloud-aio-borgbackup" or "nextcloud-aio-watchtower") &&
                 (state == "created" || status.StartsWith("Exited (0)"));
-            bool standby = held && (name == "local-whispersubs-gpu-worker" || name == "local-whispersubs-chunk-proxy" && state == "running");
+            bool standby = held && (name == "local-whispersubs-gpu-worker" || name == "local-whispersubs-chunk-proxy" &&
+                state == "running" && status.Contains("(unhealthy)") && await ExpectedProxyStandby(token));
             bool ours = state == "paused" && owned.Contains(id);
             string key = "Docker/" + name;
             checks[key] = new(healthy || idle || standby || ours, standby ? "AWAC hold: " + status : idle ? "On demand: " + status : status);

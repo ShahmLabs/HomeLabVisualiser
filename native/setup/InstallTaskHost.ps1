@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot 'HLV.TaskHost.exe'
 $directory = 'C:\Program Files\HomeLab\Maintenance'
 $launcher = Join-Path $directory 'HLV.TaskHost.exe'
-$digest = '6024F0CCA57DB7B0A599B1C17119D637EDB17E521DF046AFBBA231AA5629DA51'
+$digest = 'E255EC27ED871F85E70C5B7188D150B4622E8F9923ADEA44C346C61B78C125B5'
 foreach ($folder in 'C:\Program Files','C:\Program Files\HomeLab',$directory) {
     if ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unexpected link in $folder" }
 }
@@ -39,7 +39,14 @@ if ($FinishSession) {
 if ((Test-Path -LiteralPath $sessionDir) -and ((Get-Item -LiteralPath $sessionDir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw 'Unexpected link at coordinator destination.'
 }
-$files = 'HLV.Coordinator.exe','HLV.Coordinator.dll','HLV.Coordinator.runtimeconfig.json','HLV.Coordinator.deps.json'
+$adapter = 'C:\Program Files\HomeLab\AWAC\Controller\state\Manage-AwacGamingPressure.py'
+$python = 'C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe'
+if ((Get-FileHash -LiteralPath $adapter).Hash -cne 'E107D1C8C4067B08443297445F6AE03A4F4E38ECE10FA1293545136246565CD7' -or
+    (Get-FileHash -LiteralPath $python).Hash -cne '4E67D9E9A3673AA7B6219F1280D5EC3F1B6C0D5BD98EA8688C72D0CB7582D664' -or
+    (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'GpuPolicy.py')).Hash -cne '875DD85F201CF0F5A5B813C36065DC9CC9F94B6A3D276D3F3CB42D8022C7C0C7') {
+    throw 'GPU policy or controller dependencies changed since staging.'
+}
+$files = 'GpuPolicy.py','HLV.Coordinator.exe','HLV.Coordinator.dll','HLV.Coordinator.runtimeconfig.json','HLV.Coordinator.deps.json'
 foreach ($file in $files) {
     $installed = Join-Path $sessionDir $file
     if ((Test-Path -LiteralPath $installed) -and ((Get-FileHash -LiteralPath $installed).Hash -cne
@@ -67,6 +74,7 @@ if ((Get-FileHash -LiteralPath $dockerWorker).Hash -cne 'D1EC1F4AD8D02BC79C5518F
 $dockerArgs = '-I -S -B -c "import sys,subprocess as s;sys.exit(s.call(sys.argv[1:],creationflags=s.CREATE_NO_WINDOW))" ' +
     '"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -NoProfile -NonInteractive -File "' + $dockerWorker + '" -Run'
 $jobs = @(
+    @{Name='ReleaseGamingMemory';Path=$cachePath;Mode='gaming';Old='C:\Windows\System32\wscript.exe';Args='//B //NoLogo "C:\Program Files\HomeLab\AWAC\Controller\Run-AwacMemoryReliefHidden.vbs" gaming'}
     @{Name='RefreshDockerCache';Path='\HomeLab\Applications\HomeLabVisualiser\';Mode='--docker-cache';Old='C:\Program Files\Python313\pythonw.exe';Args=$dockerArgs}
     @{Name='ReleaseCacheMemory';Path=$cachePath;Mode='--cache';Old='C:\Windows\System32\wscript.exe';Args='//B //NoLogo "C:\Program Files\HomeLab\AWAC\Controller\Run-AwacMemoryReliefHidden.vbs" cache'}
     @{Name='ReleaseCacheMemoryOnDemand';Path=$cachePath;Mode='--cache-demand';Old='C:\Program Files\Python313\pythonw.exe';Args=$demandArgs}
@@ -78,9 +86,12 @@ $jobs = @(
 $pending = foreach ($job in $jobs) {
     $task = Get-ScheduledTask -TaskPath $job.Path -TaskName $job.Name
     $old = $task.Actions[0]
-    $level = if ($job.Mode -eq 'compact') { 'Highest' } else { 'Limited' }
+    $level = if ($job.Mode -in 'compact','gaming') { 'Highest' } else { 'Limited' }
     if ($task.Actions.Count -ne 1 -or $task.Principal.RunLevel -ne $level -or $task.Principal.LogonType -ne 'Interactive' -or
         $task.Principal.UserId -ine [Environment]::UserName) { throw "Unexpected account or actions for $($job.Name)." }
+    if ($job.Mode -eq 'gaming' -and (!$task.Settings.Enabled -or $task.Settings.MultipleInstances -ne 'IgnoreNew' -or
+        $task.Settings.ExecutionTimeLimit -ne 'PT2M' -or $task.Triggers.Count -ne 1 -or !$task.Triggers[0].Enabled -or
+        $task.Triggers[0].Repetition.Interval -ne 'PT2M')) { throw 'Unexpected gaming task policy.' }
     $job.Exe = if ($job.Mode.StartsWith('--')) { $owner } else { $launcher }
     if ($job.Name -eq 'MonitorSession' -and (!$task.Settings.Enabled -or $task.Triggers.Count -ne 1 -or
         $task.Triggers[0].CimClass.CimClassName -ne 'MSFT_TaskLogonTrigger' -or $task.Settings.ExecutionTimeLimit -ne 'PT0S' -or

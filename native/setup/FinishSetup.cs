@@ -1,4 +1,4 @@
-// Embed HLV.zip, KumaSync.py, HLV.TaskHost.exe, Update-WudHost.ps1 and InstallTaskHost.ps1 by file name.
+// Embed HLV.zip, KumaSync.py, HLV.TaskHost.exe, GpuPolicy.py, Update-WudHost.ps1 and InstallTaskHost.ps1 by file name.
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -98,7 +98,7 @@ static class FinishSetup
                     item.ExtractToFile(Path.Combine(folder, item.Name));
                 }
             }
-            foreach (var file in new[] { "HLV.TaskHost.exe", "InstallTaskHost.ps1", "Update-WudHost.ps1", "HLV.Coordinator.exe",
+            foreach (var file in new[] { "HLV.TaskHost.exe", "InstallTaskHost.ps1", "Update-WudHost.ps1", "GpuPolicy.py", "HLV.Coordinator.exe",
                                          "HLV.Coordinator.dll", "HLV.Coordinator.deps.json", "HLV.Coordinator.runtimeconfig.json" }) {
                 using (var dst = new FileStream(Path.Combine(folder, file), FileMode.CreateNew))
                 using (var src = Bundle(file)) src.CopyTo(dst);
@@ -129,7 +129,7 @@ static class FinishSetup
             }
             Run(folder, "InstallTaskHost.ps1", "-FinishSession");
             Activate(folder);
-            MessageBox.Show("HLV was updated and restarted. HLV now handles cache checks and three maintenance jobs. It takes over OpenCode and Prism at your next sign-in.", Title);
+            MessageBox.Show("HLV was updated and restarted. HLV now handles GPU reservations, cache checks and three maintenance jobs. It takes over OpenCode and Prism at your next sign-in.", Title);
             return 0;
         } catch (Exception e) {
             if (!check) MessageBox.Show(e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);

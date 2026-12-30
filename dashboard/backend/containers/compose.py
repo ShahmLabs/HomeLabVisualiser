@@ -99,6 +99,22 @@ def mapped_paths(entry,service):
     return mapped
 
 
+def ollama_image(image,reference):
+    if re.fullmatch(r"ollama/ollama(?::[\w.-]+)?(?:@sha256:[0-9a-f]{64})?",reference or ""):
+        return True
+    # A container recreated by immutable ID no longer names its repository.
+    if reference!=image or not re.fullmatch(r"sha256:[0-9a-f]{64}",image or ""):
+        return False
+    try:
+        result = subprocess.run([DOCKER,"--context","desktop-linux","image","inspect","--format",
+                                 "{{json .RepoDigests}}",image],timeout=5,capture_output=True,
+                                encoding="utf8",creationflags=subprocess.CREATE_NO_WINDOW)
+        digests = json.loads(result.stdout) if result.returncode==0 else None
+    except (ValueError,OSError,subprocess.SubprocessError):
+        return False
+    return isinstance(digests,list) and "ollama/ollama@"+image in digests
+
+
 def ollama_settings(db,rows):
     """Compare Docker creation values with literal map entries without using Docker labels as read paths."""
     projects = deployment_map()
@@ -107,7 +123,7 @@ def ollama_settings(db,rows):
         if len(row)<=18 or row[4]!="running" or (row[1],row[6],row[7]) not in (
                 ("/ollama","local-ai","ollama"),("/ollama-cpu","ollama-dynamic-router","ollama-cpu")):
             continue
-        if not re.fullmatch(r"ollama/ollama(?::[\w.-]+|@sha256:[0-9a-f]{64})?",row[3] or ""):
+        if not ollama_image(row[2],row[3]):
             continue
         project,service = row[6:8]
         observed = preferences(row[12],row[18],OLLAMA_READINGS)

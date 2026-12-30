@@ -1201,6 +1201,24 @@ class ComposeOverrides(unittest.TestCase):
         self.assertNotIn("tracked",service())
         self.assertEqual(service()["desired"],self.draft["values"])
 
+    def test_pinned_ollama_images_need_a_matching_repository(self):
+        import subprocess
+        image = "sha256:"+"a"*64
+        self.run.reset_mock()
+        self.assertTrue(compose.ollama_image(image,"ollama/ollama:latest@"+image))
+        self.assertFalse(compose.ollama_image(image,"other/ollama:latest@"+image))
+        self.assertFalse(compose.ollama_image(image,"sha256:"+"b"*64))
+        self.run.assert_not_called()
+        self.run.return_value = subprocess.CompletedProcess([],0,json.dumps(["ollama/ollama@"+image]))
+        self.assertTrue(compose.ollama_image(image,image))
+        self.assertEqual(self.run.call_args.args[0][-1],image)
+        self.assertTrue(self.run.call_args.kwargs["creationflags"])
+        for data in ("null","invalid",json.dumps(["other/ollama@"+image])):
+            self.run.return_value = subprocess.CompletedProcess([],0,data)
+            self.assertFalse(compose.ollama_image(image,image))
+        self.run.side_effect = subprocess.TimeoutExpired("inspect",5)
+        self.assertFalse(compose.ollama_image(image,image))
+
     def test_ollama_map_and_creation_tracking_stay_separate_from_compose_drafts(self):
         key = "OLLAMA_KEEP_ALIVE"
         target = "ollama/ollama-cpu"

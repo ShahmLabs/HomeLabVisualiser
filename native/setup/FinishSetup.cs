@@ -1,4 +1,4 @@
-// Compile as a Windows application with HLV.zip and KumaSync.py as embedded resources.
+// Embed HLV.zip, KumaSync.py, HLV.TaskHost.exe and InstallTaskHost.ps1 by file name.
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -13,7 +13,7 @@ static class FinishSetup
     const string Sync = @"C:\ProgramData\HomeLab\AWAC\whispersubs-monitor-v15\KumaSync.py";
     const string OldSync = "E0F3D3E866316A54772D613713100ADE2BC729BF8ACC19313A268751116D681A";
     const string ApplicationRoot = @"C:\Program Files\HomeLab\HomeLabVisualiser\Application";
-    const string Release = "release-C4281C1C4683C90D";
+    const string Release = "release-D5E902BEAFA0A9EA";
     const string Title = "HomeLab setup";
 
     static Stream Bundle(string file)
@@ -98,7 +98,16 @@ static class FinishSetup
                     item.ExtractToFile(Path.Combine(folder, item.Name));
                 }
             }
-            if (publish) { Publish(folder); return 0; }
+            foreach (var file in new[] { "HLV.TaskHost.exe", "InstallTaskHost.ps1" }) {
+                using (var dst = new FileStream(Path.Combine(folder, file), FileMode.CreateNew))
+                using (var src = Bundle(file)) src.CopyTo(dst);
+            }
+            Run(folder, "InstallTaskHost.ps1", "-Check");
+            if (publish) {
+                Publish(folder);
+                Run(folder, "InstallTaskHost.ps1", "");
+                return 0;
+            }
             UpdateRequired();
             if (check) {
                 Run(folder, "Install.ps1", "-PublishOnly -WhatIf");
@@ -112,7 +121,7 @@ static class FinishSetup
                 if (proc.ExitCode != 0) return 1;
             }
             Activate(folder);
-            MessageBox.Show("HLV was updated and restarted. The AWAC monitor fix takes effect on its next scheduled run.", Title);
+            MessageBox.Show("HLV was updated and restarted. The three scheduled jobs now use the background task host. AWAC monitoring updates on its next run.", Title);
             return 0;
         } catch (Exception e) {
             if (!check) MessageBox.Show(e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);

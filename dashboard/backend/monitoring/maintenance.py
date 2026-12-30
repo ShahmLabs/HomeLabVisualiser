@@ -52,6 +52,16 @@ AWAC = discovery.AWAC_CONTROLLER / "state"
 REVIEW = threading.Lock()
 RUNNER = "8ab67148612fa8fd1d6c7261cac796f6bbc0ec227b6c027a188bc91405e99c23"
 MOBILE_PACKAGES = {
+    "2c4c50d664bc174bca191273257b54270a9ed5cf442742fdcf699fe70e9f17f2": (
+        "53b8ad7f2894dcb94658bf630df755006a15ec05cb026b79a0b2d24d26916ba5",
+        "36923be01549423693c3133a62fd8f735d0740de826b84bd4f68d3689eb0ce1e",
+        "0400b66e611f6e8e1fa0421742d47534c7b5989418074b76f1456db370bb1449",
+    ),
+    "386f360a240777d268bc920aba46c6582ff154efdc65a9951c755b3d9f31c752": (
+        "d49e54c614cb32daf2bbcd3d90ecfee485e616e501c24486b58fd4bc0ef2c401",
+        "36923be01549423693c3133a62fd8f735d0740de826b84bd4f68d3689eb0ce1e",
+        "9ac28a607147c18137e02622334981c76ce5d1f0c4580a6c3337e7a57cbd830a",
+    ),
     "8637ac952f1d5e97d6a7388cbd491bef61ee1a387877a49779caf13c84f0a3d4": (
         "363e00361ea12654455dd026a1d2a7979e30888df769f168466bc443d4e3afee",
         "a385a771c6de79b2247ef922b268f7dd02cb1e6c98e380598f82776d0ef90777",
@@ -493,12 +503,15 @@ for name,pipe,action in (('status','AWAC-Production','status'),('telemetry','AWA
     except Exception:
         result = 'Unavailable'
     checks[name] = dict(result=result,durationMs=round((time.monotonic()-start)*1000),observed=time.time())
+    if name=='status' and result=='Ready':
+        checks[name]['normal'] = data.get('mode')=='normal'
 print(json.dumps(checks))
 """
 
 
 SYNC_SCOPE = """
-SELECT active, (
+SELECT active, (id=5 AND (SELECT count(*) FROM monitor WHERE id IN (110,111)
+    AND type='http' AND active=0)=2) AS paused, (
     id != 4 AND strategy='manual'
     AND NOT EXISTS (SELECT 1 FROM maintenance_status_page WHERE maintenance_id=a.id)
     AND (SELECT count(*) FROM monitor_maintenance WHERE maintenance_id=a.id)=2
@@ -508,6 +521,19 @@ SELECT active, (
 ) AS scoped
 FROM maintenance a WHERE title='AWAC - WhisperSubs exclusive GPU maintenance' LIMIT 2
 """
+
+
+def verified_gpu_hold():
+    try:
+        record = json.loads(read_config(AWAC / "gaming-whispersubs-pause.json")[0])
+        if record.get("monitors") != [110, 111]:
+            return False
+        worker = discovery.run(discovery.DOCKER,"--context","desktop-linux","inspect","-f",
+                               "{{.Id}} {{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}",
+                               "local-whispersubs-gpu-worker",timeout=5)
+        return worker.split() == [record.get("worker"),"exited","0","false"]
+    except (*READ_ERRORS,subprocess.SubprocessError):
+        return False
 
 
 def sync_scope(checks):
@@ -534,6 +560,10 @@ db.close();
         result["state"] = "Check scope"
     else:
         active = bool(rows[0]["active"])
+        if (pair==("Ready","WhisperSubs closed") and checks["status"].get("normal") is True
+                and rows[0].get("paused")==1 and verified_gpu_hold()):
+            result.update(expected=False,active=active,state="Differs" if active else "GPU hold verified")
+            return result
         result.update(active=active,state="Unknown target" if expected is None else "Matches" if active==expected else "Differs")
     return result
 
@@ -586,7 +616,8 @@ def sync_operator_check(runs):
         policy = launcher in ("5a6fad78fd610831f7ccf940ab43b2effb5aaac9c647d92d86f773d7c5c3fff0",
                               "f0990fc7b8e53dcfb0dbc92e551fb59d845a2b4964a2d0ce4aa47c5aff3afc45")
         native = launcher=="cfe98800deb41767d1b5c34d75e55202c39f908321acd69fedc2c8a39ceab799"
-        memory = native or policy or launcher in ("fab1e7a1459f1864b2577e4f81532eb83bced30e840c2eacd638f6221e1b3b18",
+        pressure = launcher=="28ea4040902b17314d1be5efe06f1b7facbc202114b004ffa72fa4f28ad01117"
+        memory = pressure or native or policy or launcher in ("fab1e7a1459f1864b2577e4f81532eb83bced30e840c2eacd638f6221e1b3b18",
                               "000bf42a4af0f8f686966ee810950092dbc2ab430f3eb471cf21df7786f8c69d",
                               "3d8418e4952aad484757f5433faf4a734ffb8c0387930ab9d809f507cd785592",
                               "c6ee3652ba8ec7b5d9477a1e80bc16a7582cc8a24ec514040e083ddcb654e61b")
@@ -598,16 +629,20 @@ def sync_operator_check(runs):
             changed.append("Controller launcher")
         for path,expected in (
             (root/("state/production_host_memory.py" if memory else "state/production_host_acceptance.py"),
+             "7fac6da60ba35e4930183ae2f8535be59c30ad48e9f51114f3680522c7b2f6c7" if pressure else
              "64f208df9724be369cc8cfe22a0ed884fb818b1638dc5ffc51e8b48d3940d36f" if native else
              "851ff1357f7528c54beeab86b0fca39d381205d807dcee71e0e27807a22486b5" if policy else
              "215ce86bc52e10d1003085a71117e2c977752db7465a519cd72f08eb38671d79" if memory else
              "480a05b30577e0a997c64444e9e5376d890e11bf631586b3364a1adbabedf4bd" if compact else
              "e4a50ea935f92a3b9bc6b60639435b372e052830172eb266d4fc01ab14160c39"),
             (root/"production_host.py","b9475ec184d288573adcf0fe5e8a4c866aef21492d312954be7367c79b730036"),
-            (root/"win_pipe.py","1a25c832a67cde85a3bdb695281fb437beffa108569c9fec7978f18de94630e7"),
-            (discovery.SYNC_LOG.parent/"KumaSync.py","e0f3d3e866316a54772d613713100ade2bc729bf8acc19313a268751116d681a")):
+            (root/"win_pipe.py","1a25c832a67cde85a3bdb695281fb437beffa108569c9fec7978f18de94630e7")):
             if read_config(path)[1]!=expected:
                 changed.append(path.name)
+        sync = read_config(discovery.SYNC_LOG.parent/"KumaSync.py")[1]
+        if sync!="e0f3d3e866316a54772d613713100ade2bc729bf8acc19313a268751116d681a" and not (
+                pressure and sync=="ce9311d89460baed15bdb856e653eb8934d28789d6fd39c5c4c9bcd676197ffa"):
+            changed.append("KumaSync.py")
         if changed:
             result["unreviewed"] = changed
             return result

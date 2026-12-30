@@ -1683,6 +1683,31 @@ class InventoryTests(unittest.TestCase):
         events.extend([dict(events[0],run="two",record=5),dict(events[3],run="two",record=6)])
         self.assertFalse(any("holds" in run or "syncPasses" in run for run in collect()["runs"][task]))
 
+    def test_gpu_hold_requires_owned_clean_worker_and_paused_pair(self):
+        import maintenance
+        from unittest.mock import patch
+        results = {"status":{"result":"Ready","normal":True},"telemetry":{"result":"WhisperSubs closed"}}
+        row = {"scoped":1,"active":0,"paused":1}
+        worker = "owner exited 0 false"
+        def run(*args,**kwargs):
+            return worker if "inspect" in args else json.dumps([row])
+        with patch("discovery.run",side_effect=run),patch.object(maintenance,"read_config") as config:
+            config.return_value = ('{"worker":"owner","monitors":[110,111]}',"")
+            self.assertEqual(maintenance.sync_scope(results)["state"],"GPU hold verified")
+            for worker in ("other exited 0 false","owner exited 1 false","owner exited 0 true","owner running 0 false"):
+                self.assertEqual(maintenance.sync_scope(results)["state"],"Unknown target")
+            worker = "owner exited 0 false"
+            row["active"] = 1
+            self.assertEqual(maintenance.sync_scope(results)["state"],"Differs")
+            row.update(active=0,paused=0)
+            self.assertEqual(maintenance.sync_scope(results)["state"],"Unknown target")
+            row["paused"] = 1
+            results["status"]["normal"] = False
+            self.assertEqual(maintenance.sync_scope(results)["state"],"Unknown target")
+            results["status"]["normal"] = True
+            config.return_value = ('{"worker":"owner","monitors":[110]}',"")
+            self.assertEqual(maintenance.sync_scope(results)["state"],"Unknown target")
+
     def test_sync_check_retains_independent_evidence_without_raw_replies(self):
         import io
         import maintenance

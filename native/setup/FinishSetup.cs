@@ -13,7 +13,7 @@ static class FinishSetup
     const string Sync = @"C:\ProgramData\HomeLab\AWAC\whispersubs-monitor-v15\KumaSync.py";
     const string OldSync = "E0F3D3E866316A54772D613713100ADE2BC729BF8ACC19313A268751116D681A";
     const string ApplicationRoot = @"C:\Program Files\HomeLab\HomeLabVisualiser\Application";
-    const string Release = "release-D5E902BEAFA0A9EA";
+    const string Release = "release-183EF01BC213A276";
     const string Title = "HomeLab setup";
 
     static Stream Bundle(string file)

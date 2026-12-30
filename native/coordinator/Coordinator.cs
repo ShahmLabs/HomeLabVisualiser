@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Net;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 
@@ -622,9 +623,51 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         finally { Marshal.ReleaseComObject(folder); }
     }
 
+    static (Check Status, bool Orphaned) CollectorStatus(string folder, IPEndPoint[] listeners)
+    {
+        // A normal shutdown removes the session. Only a dead registered process warrants a retry.
+        try
+        {
+            using var registration = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "session.json")));
+            int pid = registration.RootElement.GetProperty("pid").GetInt32();
+            int port = registration.RootElement.GetProperty("port").GetInt32();
+            if (pid <= 0 || port is <= 0 or > 65535) throw new InvalidDataException();
+            Process collector;
+            try { collector = Process.GetProcessById(pid); }
+            catch (ArgumentException) { return (new(false, "HLV collector exited without closing its session"), true); }
+            using (collector)
+            using (var current = Process.GetCurrentProcess())
+            {
+                if (collector.SessionId != current.SessionId || collector.ProcessName is not ("HLV.Collector" or "python" or "pythonw"))
+                    return (new(false, "HLV collector session identity changed"), false);
+            }
+            if (!listeners.Any(p => p.Port == port && p.Address.Equals(IPAddress.Loopback)))
+                return (new(false, "HLV collector missing loopback listener on TCP " + port), false);
+            return (new(true, "HLV collector listening"), false);
+        }
+        catch (FileNotFoundException) { return (new(false, "HLV collector session closed"), false); }
+        catch (Exception ex) { return (new(false, "Cannot verify HLV collector: " + ex.GetType().Name), false); }
+    }
+
+    static ProcessStartInfo CollectorStart(string folder)
+    {
+        using var install = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "installation.json")));
+        var active = install.RootElement.GetProperty("active").GetString();
+        if (active == null || !System.Text.RegularExpressions.Regex.IsMatch(active, @"\Arelease-[0-9A-F]{16}\z") ||
+            !install.RootElement.GetProperty("programReleases").EnumerateArray().Any(r => r.GetString() == active))
+            throw new InvalidDataException();
+        // Use the same protected entry as Startup so the release is verified before the collector launches.
+        string release = Path.Combine(@"C:\Program Files\HomeLab\HomeLabVisualiser\Application", active);
+        return new ProcessStartInfo(@"C:\Program Files\Python313\pythonw.exe") {
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = release,
+            ArgumentList = { "-B", Path.Combine(release, "server.py"), "--background" }
+        };
+    }
+
     void Hosts()
     {
-        var ports = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(p => p.Port).ToHashSet();
+        var listeners = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
+        var ports = listeners.Select(p => p.Port).ToHashSet();
         var retired = checks.Keys.Where(k => k.StartsWith("Task/Media/HEVC/Retire-")).ToArray();
         int failed = retired.Count(k => !checks[k].Up);
         if (failed != 0 || UnavailableSource("Host/HEVC retirement jobs") == null)
@@ -642,7 +685,19 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             foreach (var p in processes) p.Dispose();
             string key = "Host/" + name;
             checks[key] = new(up, up ? "Running" : "Absent");
-            if (name == "openskydive" && checks["Host/Assistant router"].Up)
+            if (name == "HLV")
+            {
+                var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HomelabVisualizer");
+                var (collector, orphaned) = CollectorStatus(folder, listeners);
+                checks[key] = new(up && collector.Up, (up ? "Desktop running; " : "Desktop absent; ") + collector.Detail);
+                Recover(key, !orphaned, () => {
+                    var start = CollectorStart(folder);
+                    if (!File.Exists(Path.Combine(start.WorkingDirectory, "HLV.Collector.exe"))) throw new FileNotFoundException();
+                    if (!File.Exists(Path.Combine(folder, "session.json"))) return;
+                    using var child = Process.Start(start);
+                });
+            }
+            else if (name == "openskydive" && checks["Host/Assistant router"].Up)
                 Recover(key, up, () => {
                     using var child = Process.Start(new ProcessStartInfo(@"C:\Program Files\PowerShell\7\pwsh.exe") {
                         UseShellExecute = false, CreateNoWindow = true,

@@ -157,6 +157,25 @@ class MediaAdmissionTests(unittest.TestCase):
             self.policy.dispatch('operator', dict(request, token='invalid'))
         self.hevc.leave.assert_called_once()
 
+    def test_completion_retry_confirms_absence_but_never_releases_another_producer(self):
+        request = dict(action='worker-confirm-release', producer='hevc', token=self.ticket)
+        self.hevc.leave.side_effect = PermissionError
+        self.hevc.tx.return_value = self.db
+        self.db.execute('CREATE TABLE tickets(token TEXT, producer TEXT)')
+        self.db.execute("INSERT INTO tickets VALUES (?, 'hevc-validation')", (self.ticket,))
+        with self.assertRaises(PermissionError):
+            self.policy.dispatch('other', request)
+        self.hevc.leave.assert_not_called()
+        with self.assertRaises(PermissionError):
+            self.policy.dispatch('operator', request)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM tickets').fetchone()[0], 1)
+        self.db.execute('DELETE FROM tickets')
+        with self.lock:
+            self.assertEqual(self.policy.dispatch('operator', request), {'released': True})
+        with self.assertRaises(PermissionError):
+            self.policy.dispatch('operator', dict(request, action='worker-leave'))
+        self.ready.assert_not_called()
+
     def test_only_authorized_media_commands_reach_the_gate(self):
         request = dict(action='worker-enter', producer='hevc')
         with self.assertRaises(PermissionError):

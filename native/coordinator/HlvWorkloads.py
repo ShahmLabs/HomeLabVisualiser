@@ -179,12 +179,21 @@ class MediaAdmission:
             raise PermissionError('Unknown media worker')
         group = self.groups[producer]
         gate = self.gates[group]
-        if request.get('action') == 'worker-leave':
+        if request.get('action') in ('worker-leave', 'worker-confirm-release'):
             # Outstanding jobs must be able to drain even while a mode change holds the admission lock.
             ticket = request.get('token')
             if set(request) != {'action', 'producer', 'token'} or not isinstance(ticket, str) or not re.fullmatch('[0-9a-f]{32}', ticket):
                 raise ValueError('Invalid media ticket')
-            gate.leave(ticket, producer)
+            try:
+                gate.leave(ticket, producer)
+            except PermissionError:
+                if request['action'] != 'worker-confirm-release':
+                    raise
+                # A lost reply can leave a completion queued after the delete committed.
+                # Never acknowledge a ticket still owned by a different producer.
+                with gate.tx() as db:
+                    if db.execute('SELECT 1 FROM tickets WHERE token=?', (ticket,)).fetchone():
+                        raise
             return {'released': True}
         if request.get('action') != 'worker-enter' or set(request) != {'action', 'producer'}:
             raise ValueError('Expected media worker entry or release')

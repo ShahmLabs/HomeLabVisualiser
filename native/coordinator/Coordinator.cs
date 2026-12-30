@@ -80,6 +80,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                     retryProbes.Clear();
                     checks["Host/HLV Coordinator"] = new(false, "Probe check failed: " + ex.GetType().Name);
                 }
+                if (!preview) RecoverMediaReleases();
                 Observe("Windows tasks", Tasks);
                 Observe("Host processes", Hosts);
                 try { await Containers(large, gaming, PauseRequest(large, busy), token); }
@@ -280,6 +281,30 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         cooldown[key] = DateTime.UtcNow.AddMinutes(2);
         try { run(); }
         catch (Exception ex) { checks[key] = new(false, "Probe retry failed: " + ex.GetType().Name); }
+    }
+
+    void RecoverMediaReleases()
+    {
+        var pending = Path.Combine(root, "MediaReleases");
+        if (!Directory.Exists(pending)) return;
+        const string key = "Host/HLV Coordinator";
+        try
+        {
+            if (!Directory.EnumerateFiles(pending, "*.pending").Any()) return;
+            const string controller = @"C:\Program Files\HomeLab\AWAC\Controller";
+            using var child = Process.Start(new ProcessStartInfo(Path.Combine(controller, @".venv\Scripts\python.exe"))
+            {
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = controller,
+                ArgumentList = { "-I", "-B", "-c", "import sys;sys.path.insert(0,sys.argv[1]);from worker_pipe_client import retry_releases;sys.exit(retry_releases())", controller }
+            })!;
+            if (!child.WaitForExit(4000)) child.Kill(true);
+            else if (child.ExitCode == 0) return;
+            checks[key] = new(false, "Media completion pending. Retrying through AWAC-Workers. Check the controller and MediaReleases folder.");
+        }
+        catch (Exception ex)
+        {
+            checks[key] = new(false, "Cannot retry media completion: " + ex.GetType().Name);
+        }
     }
 
     static Dictionary<string,string> ReadTaskHolds()

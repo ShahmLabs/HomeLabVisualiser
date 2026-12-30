@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$Check)
+param([switch]$Check,[switch]$FinishSession)
 $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot 'HLV.TaskHost.exe'
 $directory = 'C:\Program Files\HomeLab\Maintenance'
@@ -17,10 +17,47 @@ if ((Get-FileHash -LiteralPath 'D:\Docker\Maintenance\VHDX\Maintain-Docker.ps1')
     (Get-FileHash -LiteralPath 'D:\Docker\Maintenance\VHDX\Maintain-Docker.Core.ps1').Hash -cne '16998EA83753825D3E2807DC6A3505F71C7F3FD1373B1B6976232647F6C4A674') {
     throw 'The disk maintenance scripts changed since staging.'
 }
+$sessionDir = Join-Path $directory 'Coordinator'
+$owner = Join-Path $sessionDir 'HLV.Coordinator.exe'
+$sessionArgs = '--with-monitor --session-owner'
+$sessionPath = '\HomeLab\AI\OpenCode\'
+$startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'MonitorRemote.lnk'
+$runtime = Join-Path $env:LOCALAPPDATA 'HomeLab\Coordinator'
+$saved = Join-Path $runtime 'before-session.lnk'
+if (Test-Path -LiteralPath $startup) {
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($startup)
+    if ($link.TargetPath -ine (Join-Path $runtime 'host\HLV.Coordinator.exe') -or $link.Arguments -cne '--with-monitor' -or
+        (Test-Path -LiteralPath $saved)) { throw 'Display startup shortcut changed since staging.' }
+}
+if ($FinishSession) {
+    $task = Get-ScheduledTask -TaskPath $sessionPath -TaskName MonitorSession
+    if ($task.Actions.Count -ne 1 -or $task.Actions[0].Execute -ine $owner -or $task.Actions[0].Arguments -cne $sessionArgs -or
+        !$task.Settings.Enabled -or !(Test-Path -LiteralPath $owner)) { throw 'The session coordinator is not registered.' }
+    if (Test-Path -LiteralPath $startup) { [IO.File]::Move($startup,$saved) }
+    return
+}
+if ((Test-Path -LiteralPath $sessionDir) -and ((Get-Item -LiteralPath $sessionDir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Unexpected link at coordinator destination.'
+}
+$files = 'HLV.Coordinator.exe','HLV.Coordinator.dll','HLV.Coordinator.runtimeconfig.json','HLV.Coordinator.deps.json'
+foreach ($file in $files) {
+    $installed = Join-Path $sessionDir $file
+    if ((Test-Path -LiteralPath $installed) -and ((Get-FileHash -LiteralPath $installed).Hash -cne
+        (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $file)).Hash)) { throw "Different coordinator release found at $installed." }
+}
+$prism = Get-ScheduledTask -TaskPath '\HomeLab\Monitoring\' -TaskName RecoverPrism
+if ($prism.Actions.Count -ne 1 -or $prism.Actions[0].Execute -ine (Join-Path $env:LOCALAPPDATA 'Prism-Recovery\Watch-Prism.exe') -or
+    $prism.Actions[0].Arguments -or $prism.Principal.RunLevel -ne 'Limited' -or $prism.Principal.UserId -ine [Environment]::UserName) {
+    throw 'Prism task changed since staging.'
+}
+if (!(Select-String -LiteralPath 'D:\AI\OpenCode\Workspace\watchdog\Watch-OpenCode.ps1' -SimpleMatch '[switch]$SinglePass' -Quiet)) {
+    throw 'Missing OpenCode single-pass helper.'
+}
 $jobs = @(
     @{Name='CheckTrayStartup';Path='\HomeLab\System\Startup\';Mode='tray';Old='C:\Program Files\PowerShell\7\pwsh.exe';Args='-NoProfile -NonInteractive -WindowStyle Hidden -File "D:\Projects\Assistant\tray-startup.ps1"'}
     @{Name='CheckHealth';Path='\HomeLab\Applications\Assistant\';Mode='health';Old='C:\Windows\System32\wscript.exe';Args='//B //NoLogo D:\Projects\Assistant\monitor.vbs'}
     @{Name='CompactVirtualDisk';Path='\HomeLab\Docker\Maintenance\';Mode='compact';Old='C:\Program Files\PowerShell\7\pwsh.exe';Args='-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "D:\Docker\Maintenance\VHDX\Maintain-Docker.ps1"'}
+    @{Name='MonitorSession';Path=$sessionPath;Mode=$sessionArgs;Old='C:\Windows\System32\wscript.exe';Args='//B //NoLogo "D:\AI\OpenCode\Workspace\Start-OpenCodeWatchdog.vbs"'}
 )
 $pending = foreach ($job in $jobs) {
     $task = Get-ScheduledTask -TaskPath $job.Path -TaskName $job.Name
@@ -28,28 +65,46 @@ $pending = foreach ($job in $jobs) {
     $level = if ($job.Mode -eq 'compact') { 'Highest' } else { 'Limited' }
     if ($task.Actions.Count -ne 1 -or $task.Principal.RunLevel -ne $level -or $task.Principal.LogonType -ne 'Interactive' -or
         $task.Principal.UserId -ine [Environment]::UserName) { throw "Unexpected account or actions for $($job.Name)." }
-    if ($old.Execute -ieq $launcher -and $old.Arguments -ceq $job.Mode) { continue }
+    $job.Exe = if ($job.Name -eq 'MonitorSession') { $owner } else { $launcher }
+    if ($job.Name -eq 'MonitorSession' -and (!$task.Settings.Enabled -or $task.Triggers.Count -ne 1 -or
+        $task.Triggers[0].CimClass.CimClassName -ne 'MSFT_TaskLogonTrigger' -or $task.Settings.ExecutionTimeLimit -ne 'PT0S' -or
+        $task.Settings.MultipleInstances -ne 'IgnoreNew' -or $task.Settings.RestartCount -lt 1)) { throw 'Unexpected session startup policy.' }
+    if ($old.Execute -ieq $job.Exe -and $old.Arguments -ceq $job.Mode) { continue }
     if ($old.Execute -ine $job.Old -or $old.Arguments -cne $job.Args) { throw "The action for $($job.Name) changed since staging." }
     if ($job.Mode -eq 'compact' -and $task.State -ne 'Ready') { throw 'Disk maintenance is busy or disabled.' }
-    $settings = @{Execute=$launcher;Argument=$job.Mode}
-    if ($old.WorkingDirectory) { $settings.WorkingDirectory = $old.WorkingDirectory }
+    $settings = @{Execute=$job.Exe;Argument=$job.Mode}
+    if ($job.Name -eq 'MonitorSession') { $settings.WorkingDirectory = $sessionDir }
+    elseif ($old.WorkingDirectory) { $settings.WorkingDirectory = $old.WorkingDirectory }
     $job.Action = New-ScheduledTaskAction @settings
     $job.Original = $old
     $job
 }
 if ($Check) { return }
 if (!(Test-Path -LiteralPath $launcher)) { [IO.File]::Copy($source,$launcher,$false) }
+[void][IO.Directory]::CreateDirectory($sessionDir)
+foreach ($file in $files) {
+    $installed = Join-Path $sessionDir $file
+    if (!(Test-Path -LiteralPath $installed)) { [IO.File]::Copy((Join-Path $PSScriptRoot $file),$installed,$false) }
+    if ((Get-FileHash -LiteralPath $installed).Hash -cne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $file)).Hash) {
+        throw "Coordinator file verification failed for $file."
+    }
+}
 $applied = @()
 try {
     foreach ($job in $pending) {
         Set-ScheduledTask -TaskPath $job.Path -TaskName $job.Name -Action $job.Action | Out-Null
         $applied += $job
         $task = Get-ScheduledTask -TaskPath $job.Path -TaskName $job.Name
-        if ($task.Actions.Count -ne 1 -or $task.Actions[0].Execute -ine $launcher -or $task.Actions[0].Arguments -cne $job.Mode) {
+        if ($task.Actions.Count -ne 1 -or $task.Actions[0].Execute -ine $job.Exe -or $task.Actions[0].Arguments -cne $job.Mode) {
             throw "Task verification failed for $($job.Name)."
         }
     }
+    if ($prism.Settings.Enabled) {
+        Disable-ScheduledTask -InputObject $prism | Out-Null
+        if ((Get-ScheduledTask -TaskPath $prism.TaskPath -TaskName RecoverPrism).Settings.Enabled) { throw 'Prism handoff failed.' }
+    }
 } catch {
+    if ($prism.Settings.Enabled) { Enable-ScheduledTask -TaskPath $prism.TaskPath -TaskName RecoverPrism -ErrorAction Continue | Out-Null }
     foreach ($job in $applied) {
         Set-ScheduledTask -TaskPath $job.Path -TaskName $job.Name -Action $job.Original -ErrorAction Continue | Out-Null
     }

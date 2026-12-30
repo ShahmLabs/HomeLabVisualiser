@@ -98,7 +98,8 @@ static class FinishSetup
                     item.ExtractToFile(Path.Combine(folder, item.Name));
                 }
             }
-            foreach (var file in new[] { "HLV.TaskHost.exe", "InstallTaskHost.ps1" }) {
+            foreach (var file in new[] { "HLV.TaskHost.exe", "InstallTaskHost.ps1", "HLV.Coordinator.exe",
+                                         "HLV.Coordinator.dll", "HLV.Coordinator.deps.json", "HLV.Coordinator.runtimeconfig.json" }) {
                 using (var dst = new FileStream(Path.Combine(folder, file), FileMode.CreateNew))
                 using (var src = Bundle(file)) src.CopyTo(dst);
             }
@@ -120,8 +121,9 @@ static class FinishSetup
                 proc.WaitForExit();
                 if (proc.ExitCode != 0) return 1;
             }
+            Run(folder, "InstallTaskHost.ps1", "-FinishSession");
             Activate(folder);
-            MessageBox.Show("HLV was updated and restarted. The three scheduled jobs now use the background task host. AWAC monitoring updates on its next run.", Title);
+            MessageBox.Show("HLV was updated and restarted. Three jobs now use the background task host. HLV takes over OpenCode and Prism at your next sign-in.", Title);
             return 0;
         } catch (Exception e) {
             if (!check) MessageBox.Show(e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);

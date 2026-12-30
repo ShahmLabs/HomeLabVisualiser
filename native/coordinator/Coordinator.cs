@@ -300,7 +300,35 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         try
         {
             // Only publish known diagnostics. Raw logs can contain URLs or tokens.
-            if (name == "CoordinateAutomaticUpdates")
+            if (name == "CheckMonitorRemote" && code == 1)
+            {
+                reason = @"Home Link check failed. See D:\AI\MonitorRemote\logs\health.json";
+                var file = new FileInfo(@"D:\AI\MonitorRemote\logs\health.json");
+                if (file.Exists && file.Length <= 16384 && file.LastWriteTime >= started)
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllBytes(file.FullName));
+                    var data = doc.RootElement;
+                    if (data.TryGetProperty("time", out var stamp) && stamp.TryGetInt64(out long time) &&
+                        Math.Abs((double)time - new DateTimeOffset(started).ToUnixTimeSeconds()) <= 5 &&
+                        data.TryGetProperty("local", out var local) && data.TryGetProperty("route", out var route))
+                    {
+                        reason = local.GetString() switch
+                        {
+                            "ready" when route.GetString() == "unreachable" => "Home Link display ready locally. Check Tailscale Serve on 9446",
+                            "ready" when route.GetString() == "missing host" => "Missing or invalid Home Link display-host.txt",
+                            "port conflict" => "Another process owns Home Link display port 28896",
+                            "auth failed" => "Home Link display key missing or rejected",
+                            "duplicate" => "Multiple HLV display hosts in this session",
+                            "unresponsive" or "invalid status" or "status unavailable" => "No valid display status from HLV on 28896",
+                            "retry limit" => "HLV reached three recovery attempts in 30 minutes",
+                            "session disabled" => "HLV MonitorSession task disabled",
+                            "session pending" or "start" or "start failed" => "HLV session unavailable. Check MonitorSession task history",
+                            _ => reason
+                        };
+                    }
+                }
+            }
+            else if (name == "CoordinateAutomaticUpdates")
             {
                 var reports = new DirectoryInfo(@"D:\Docker\Maintenance\WUD-Custom-Updates\V19-Automatic\Reports");
                 var report = reports.EnumerateFiles("WUD-V19-Automatic-*.json")

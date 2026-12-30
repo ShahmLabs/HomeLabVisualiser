@@ -1,4 +1,4 @@
-// Embed HLV.zip, KumaSync.py, HLV.TaskHost.exe and InstallTaskHost.ps1 by file name.
+// Embed HLV.zip, KumaSync.py, HLV.TaskHost.exe, Update-WudHost.ps1 and InstallTaskHost.ps1 by file name.
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -98,7 +98,7 @@ static class FinishSetup
                     item.ExtractToFile(Path.Combine(folder, item.Name));
                 }
             }
-            foreach (var file in new[] { "HLV.TaskHost.exe", "InstallTaskHost.ps1", "HLV.Coordinator.exe",
+            foreach (var file in new[] { "HLV.TaskHost.exe", "InstallTaskHost.ps1", "Update-WudHost.ps1", "HLV.Coordinator.exe",
                                          "HLV.Coordinator.dll", "HLV.Coordinator.deps.json", "HLV.Coordinator.runtimeconfig.json" }) {
                 using (var dst = new FileStream(Path.Combine(folder, file), FileMode.CreateNew))
                 using (var src = Bundle(file)) src.CopyTo(dst);
@@ -107,10 +107,16 @@ static class FinishSetup
             if (publish) {
                 Publish(folder);
                 Run(folder, "InstallTaskHost.ps1", "");
+                try { Run(folder, "Update-WudHost.ps1", "-Apply"); }
+                catch (InvalidOperationException e) {
+                    MessageBox.Show("WUD release verification failed. Check the backup before retrying. HLV setup will continue."
+                        + Environment.NewLine + e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
                 return 0;
             }
             UpdateRequired();
             if (check) {
+                Run(folder, "Update-WudHost.ps1", "");
                 Run(folder, "Install.ps1", "-PublishOnly -WhatIf");
                 return 0;
             }

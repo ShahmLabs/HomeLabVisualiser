@@ -183,7 +183,10 @@ if ($Start) {
     $releaseRoot = if ($state.active -in $state.programReleases) { 'C:\Program Files\HomeLab\HomeLabVisualiser\Application' } else { $root }
     $entry = Join-Path $releaseRoot $state.active 'server.py'
     if ((Get-FileHash -LiteralPath $entry).Hash -ne $state.releases[$state.active]['server.py']) { throw 'Unexpected server hash.' }
-    $child = Start-Process -FilePath (Get-Command python.exe).Source -ArgumentList ('-B "' + $entry + '" --background') -WindowStyle Hidden -PassThru
+    $collectorStart = [Diagnostics.ProcessStartInfo]::new((Get-Command python.exe).Source, ('-B "' + $entry + '" --background'))
+    $collectorStart.UseShellExecute = $false
+    $collectorStart.CreateNoWindow = $true
+    $child = [Diagnostics.Process]::Start($collectorStart)
     for ($i=0; $i -lt 60; $i++) {
         if ((Test-Path -LiteralPath $session) -and ($child.HasExited -or
             (Get-Content -Raw -LiteralPath $session | ConvertFrom-Json).pid -eq $child.Id)) { break }

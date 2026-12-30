@@ -1245,4 +1245,11 @@ def serve(session, background):
 
 
 if __name__ == "__main__":
-    launch()
+    host = ROOT/"HLV.Collector.exe"
+    if PROGRAM_RELEASE and host.is_file() and not verification.collector_elevated():
+        if verification.installed(ROOT)[0] != "Passed":
+            raise RuntimeError("Unable to verify collector release")
+        subprocess.Popen([host] + (["--background"] if "--background" in sys.argv else []),
+                         cwd=ROOT,close_fds=True,creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        launch()

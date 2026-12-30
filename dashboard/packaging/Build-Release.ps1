@@ -3,6 +3,8 @@
 Create a desktop release ZIP.
 .DESCRIPTION
 Check broker and watcher hashes, build the desktop and package files with a checksum manifest.
+.PARAMETER NamedCollector
+Build HLV.Collector.exe for the protected Python 3.13 installation with LLVM.
 .PARAMETER OutputPath
 New ZIP path. Defaults to HLV-0.382.8.zip beside the script.
 .EXAMPLE
@@ -23,7 +25,7 @@ SideEffects: Rebuilds desktop and creates a release archive
 Recovery: Fix invalid inputs and build to a new file
 #>
 [CmdletBinding()]
-param([string]$OutputPath = (Join-Path $PSScriptRoot 'HLV-0.382.8.zip'))
+param([string]$OutputPath = (Join-Path $PSScriptRoot 'HLV-0.382.8.zip'), [switch]$NamedCollector)
 $ErrorActionPreference = 'Stop'
 $files = @(
     'Dashboard.cs','DesktopCharts.cs','DesktopSettings.cs','DesktopBrief.cs','DesktopMap.cs','DesktopGraph.cs','DesktopProfiles.cs','DesktopViews.cs','DesktopDetails.cs','DesktopOperations.cs','DesktopBulk.cs','DesktopGuide.cs','Build-Desktop.ps1','Homelab.ico','HLV.exe','OxyPlot.dll','OxyPlot.WindowsForms.dll','OxyPlot-LICENSE.txt',
@@ -44,6 +46,10 @@ foreach ($file in 'Install.ps1','DesktopSettings.cs','homelab_mcp.py') {
     if ($file -eq 'DesktopSettings.cs' -and !$source.Contains($watchHash)) { throw 'Update watcher SHA-256 mismatch' }
 }
 & (Join-Path $PSScriptRoot 'Build-Desktop.ps1')
+if ($NamedCollector) {
+    & (Join-Path $PSScriptRoot 'Build-Collector.ps1') -Destination $PSScriptRoot
+    $files += 'HLV.Collector.exe','Collector.c','Collector.rc','Build-Collector.ps1'
+}
 $archive = [IO.Compression.ZipFile]::Open($destination,'Create')
 try {
     $checksums = foreach ($file in $files) {

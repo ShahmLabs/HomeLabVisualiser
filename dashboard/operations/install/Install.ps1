@@ -34,6 +34,11 @@ Recovery: Use -Rollback with a known good release
 param([switch]$Portable, [switch]$Rollback, [switch]$StartAtLogon, [switch]$BrokerOnly, [switch]$PublishOnly)
 $ErrorActionPreference = 'Stop'
 $files = 'server.py','homelab_mcp.py','mcp-requirements.txt','discovery.py','probe.py','environment.py','control.py','registry.py','compose.py','check_pocketrisu.py','check_pocketrisu.cjs','deployment.py','PyYAML.zip','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HLV.exe','OxyPlot.dll','OxyPlot.WindowsForms.dll','OxyPlot-LICENSE.txt','Backup.ps1','Test-PhotoRecovery.py','Review-WinGetScope.ps1','Review-VhdxDrain.ps1','UpdateWatch.ps1','WindowsBroker.ps1','local_ai.py','network.py','management.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','topology.mjs'
+$releaseList = Join-Path $PSScriptRoot 'SHA256SUMS'
+if ($Rollback -or ((Test-Path -LiteralPath $releaseList) -and
+    (Select-String -LiteralPath $releaseList -Pattern '^[0-9A-F]{64}  HLV\.Collector\.exe$' -Quiet))) {
+    $files += 'HLV.Collector.exe'
+}
 function Get-ReleaseName($hashes) {
     $bytes = [Text.Encoding]::UTF8.GetBytes(($files | ForEach-Object { "$_=$($hashes[$_])" }) -join '|')
     return 'release-' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0,16)

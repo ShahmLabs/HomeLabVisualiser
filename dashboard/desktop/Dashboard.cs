@@ -814,6 +814,50 @@ partial class Dashboard : Form {
             if(!(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException)) throw;
         }
     }
+    void AiPauseSettings() {
+        string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HomeLab","Coordinator");
+        string list=Path.Combine(dir,"pause-candidates.txt"), file=Path.Combine(dir,"pause-on-ai.txt");
+        try {
+            if(!File.Exists(list)) {
+                MessageBox.Show(this,"The coordinator has not published its container inventory yet.","AI resource settings");
+                return;
+            }
+            string[] names=File.ReadAllLines(list);
+            var enabled=new HashSet<string>(File.Exists(file)?File.ReadAllLines(file):new string[0],StringComparer.Ordinal);
+            using(var sheet=new Form {Text="Pause during AI workloads",StartPosition=FormStartPosition.CenterParent,
+                    ShowInTaskbar=false,BackColor=Surface,ForeColor=Ink,Font=Font,ClientSize=new Size(D(470),D(460)),
+                    FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false}) {
+                var note=Caption("Pause selected containers during large model or voice workloads. HLV resumes only containers it paused, after two idle checks. Docker-managed rules stay separate.",Small,Hint);
+                note.SetBounds(D(18),D(12),D(435),D(82));
+                var choices=new CheckedListBox {CheckOnClick=true,BackColor=Surface,ForeColor=Ink,
+                    BorderStyle=BorderStyle.FixedSingle,AccessibleName="Containers to pause",IntegralHeight=false};
+                choices.SetBounds(D(18),D(98),D(434),D(290));
+                foreach(string name in names.Union(enabled).OrderBy(n=>n))
+                    choices.Items.Add(name,enabled.Contains(name));
+                var cancel=ActionButton("Cancel");
+                cancel.SetBounds(D(219),D(406),D(105),D(36));
+                cancel.DialogResult=DialogResult.Cancel;
+                var save=ActionButton("Save");
+                save.SetBounds(D(336),D(406),D(116),D(36));
+                Accent(save);
+                save.DialogResult=DialogResult.OK;
+                sheet.Controls.AddRange(new Control[]{note,choices,cancel,save});
+                sheet.CancelButton=cancel;
+                sheet.AcceptButton=save;
+                if(sheet.ShowDialog(this)!=DialogResult.OK) return;
+                var temp=file+"."+Guid.NewGuid().ToString("N")+".new";
+                try {
+                    File.WriteAllLines(temp,choices.CheckedItems.Cast<string>().ToArray());
+                    if(File.Exists(file)) File.Replace(temp,file,null);
+                    else File.Move(temp,file);
+                } finally { if(File.Exists(temp)) File.Delete(temp); }
+            }
+        } catch(Exception ex) {
+            if(!(ex is IOException || ex is UnauthorizedAccessException)) throw;
+            MessageBox.Show(this,"Could not read or save AI pause preferences in the coordinator folder.","AI resource settings");
+        }
+    }
+
     Panel AppSettings() {
         var f=new Panel {BackColor=Surface,AutoScroll=true};
         Func<string,int,int,int,Button> command=(text,x,y,width)=>{
@@ -882,6 +926,9 @@ partial class Dashboard : Form {
             save.Click+=delegate { if(lessonStep==1) TourAction(); };
             return f;
         }
+        var pause=command("AI pause settings",22,528,178);
+        describe(pause,"Choose containers HLV may pause while AI is active.");
+        pause.Click+=delegate { AiPauseSettings(); };
         notice.Click+=delegate { AlertMenu().Show(notice,0,notice.Height); };
         monitor.Click+=delegate { Navigate("Settings",ownerId:"settings"); };
         ai.Click+=delegate { Navigate("Settings",ownerId:"assistant"); };

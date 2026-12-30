@@ -14,7 +14,7 @@ sealed class SessionRecovery : BackgroundService
     internal volatile string EditorState = "Starting";
 
     protected override Task ExecuteAsync(CancellationToken stop) =>
-        Task.WhenAll(WatchPrism(stop), WatchEditor(stop));
+        Task.WhenAll(WatchPrism(stop), WatchEditor(stop), new GameMemory().Watch(stop));
 
     static Process? FindPrism()
     {

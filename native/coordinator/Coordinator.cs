@@ -1,0 +1,251 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
+
+sealed class Coordinator : BackgroundService
+{
+    record Check(bool Up, string Detail);
+    readonly Dictionary<string, Check> checks = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string,(bool Up, DateTime Sent)> sent = new();
+    readonly Dictionary<string, int> misses = new();
+    readonly Dictionary<string, DateTime> cooldown = new();
+    readonly HttpClient http = new(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+        { Timeout = TimeSpan.FromSeconds(4) };
+    static readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HomeLab", "Coordinator");
+    static readonly string docker = @"C:\Program Files\Docker\Docker\resources\bin\docker.exe";
+    static readonly string receipt = @"C:\ProgramData\HomeLab\AWAC\gaming-whispersubs-pause.json";
+    static readonly string[] restartTasks = { @"\HomeLab\Applications\Assistant\StartRouter", @"\HomeLab\Applications\Assistant\StartGateway",
+        @"\HomeLab\AI\StartDocsMCPServer", @"\HomeLab\Docker\WUD\StartMobileHost", @"\HomeLab\Applications\AWAC\StartMobileHost" };
+    bool once;
+    protected override Task ExecuteAsync(CancellationToken token) => Run(false, token);
+
+    static void Save(string name, object data)
+    {
+        var path = Path.Combine(root, name);
+        File.WriteAllText(path + ".new", JsonSerializer.Serialize(data));
+        File.Move(path + ".new", path, true);
+    }
+
+    public async Task Run(bool preview, CancellationToken token)
+    {
+        once = preview;
+        Directory.CreateDirectory(root);
+        using var lease = new FileStream(Path.Combine(root, preview ? "preview.lock" : "service.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        do
+        {
+            try
+            {
+                checks.Clear();
+                bool? large = null;
+                bool gaming = false;
+                try
+                {
+                    using var reply = JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:18791/health", token));
+                    var data = reply.RootElement;
+                    gaming = data.GetProperty("gaming").GetBoolean();
+                    if (data.TryGetProperty("largeModel", out var value) && value.ValueKind != JsonValueKind.Null)
+                        large = value.GetBoolean();
+                    checks["Host/Assistant router"] = new(true, data.GetProperty("status").GetString()!);
+                }
+                catch (Exception ex) { checks["Host/Assistant router"] = new(false, ex.GetType().Name); }
+                checks["Host/AWAC residency"] = new(large.HasValue, large == true ? "Large model" : large == false ? "Normal" : "Telemetry stale");
+                Observe("Windows tasks", Tasks);
+                Observe("Host processes", Hosts);
+                try { await Containers(large, gaming, token); }
+                catch (Exception ex) { checks["Host/Docker inventory"] = new(false, ex.GetType().Name); }
+                checks["Host/HLV Coordinator"] = new(true, "Inventory checked");
+                if (!preview) await Publish(token);
+                Save(preview ? "preview.json" : "status.json", new { at = DateTime.UtcNow, large, gaming, checks });
+            }
+            catch (Exception ex) { Save("last-error.json", new { at = DateTime.UtcNow, error = ex.GetType().Name }); }
+            if (preview) return;
+            await Task.Delay(TimeSpan.FromSeconds(45), token);
+        } while (!token.IsCancellationRequested);
+    }
+
+    void Observe(string name, Action action)
+    {
+        try { action(); checks["Host/" + name] = new(true, "Collected"); }
+        catch (Exception ex) { checks["Host/" + name] = new(false, ex.GetType().Name); }
+    }
+
+    void Recover(string key, bool up, Action restart)
+    {
+        if (up) { misses.Remove(key); return; }
+        misses[key] = misses.GetValueOrDefault(key) + 1;
+        if (once || misses[key] < 3 || cooldown.GetValueOrDefault(key) > DateTime.UtcNow ||
+            File.Exists(Path.Combine(root, "maintenance.flag"))) return;
+        cooldown[key] = DateTime.UtcNow.AddMinutes(15);
+        try { restart(); }
+        catch (Exception ex) { checks[key] = new(false, "Restore failed: " + ex.GetType().Name); }
+    }
+
+    void Tasks()
+    {
+        dynamic scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true)!)!;
+        try
+        {
+            scheduler.Connect();
+            Visit(scheduler.GetFolder(@"\HomeLab"));
+        }
+        finally { Marshal.ReleaseComObject(scheduler); }
+    }
+
+    void Visit(dynamic folder)
+    {
+        try
+        {
+            foreach (dynamic task in folder.GetTasks(1))
+            {
+                try
+                {
+                    string path = task.Path;
+                    int state = task.State, result = task.LastTaskResult;
+                    if (state == 1) continue;
+                    string key = "Task" + path.Replace('\\', '/').Substring(8);
+                    bool resident = restartTasks.Contains(path);
+                    bool running = state == 4;
+                    bool ok = running || state == 2 || (!resident && state == 3 && result is 0 or 267011);
+                    checks[key] = new(ok, running ? "Running" : state == 2 ? "Queued" : result == 267011 ? "Never run" : "Last exit " + result);
+                    if (resident && state == 3) Recover(key, false, () => task.Run(null));
+                    else misses.Remove(key);
+                }
+                catch (COMException) { checks["Host/Task access"] = new(false, "Task unavailable"); }
+                finally { Marshal.ReleaseComObject(task); }
+            }
+            foreach (dynamic child in folder.GetFolders(0)) Visit(child);
+        }
+        finally { Marshal.ReleaseComObject(folder); }
+    }
+
+    void Hosts()
+    {
+        var ports = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(p => p.Port).ToHashSet();
+        var retired = checks.Keys.Where(k => k.StartsWith("Task/Media/HEVC/Retire-")).ToArray();
+        int failed = retired.Count(k => !checks[k].Up);
+        checks["Host/HEVC retirement jobs"] = new(failed == 0, failed + " failed of " + retired.Length);
+        foreach (var key in retired) checks.Remove(key);
+        foreach (var (name, port) in new[] { ("Monitor Remote", 28896), ("OpenCode", 28894), ("OpenClaw", 18789) })
+            checks["Host/" + name] = new(ports.Contains(port), "TCP " + port);
+        foreach (string name in new[] { "HLV", "AWAC", "openskydive", "Watch-Prism", "jellyfin" })
+        {
+            var processes = Process.GetProcessesByName(name);
+            bool up = processes.Length != 0;
+            foreach (var p in processes) p.Dispose();
+            string key = "Host/" + name;
+            checks[key] = new(up, up ? "Running" : "Absent");
+            if (name == "openskydive" && checks["Host/Assistant router"].Up)
+                Recover(key, up, () => {
+                    using var child = Process.Start(new ProcessStartInfo(@"C:\Program Files\PowerShell\7\pwsh.exe") {
+                        UseShellExecute = false, CreateNoWindow = true,
+                        ArgumentList = { "-NoProfile", "-NonInteractive", "-File", @"D:\Projects\Assistant\desktop\desktop.ps1" }
+                    });
+                });
+        }
+        foreach (string drive in new[] { "C", "D" })
+        {
+            var disk = new DriveInfo(drive);
+            checks["Host/" + drive + " free space"] = new(disk.AvailableFreeSpace > 10L << 30, (disk.AvailableFreeSpace >> 30) + " GiB free");
+        }
+    }
+
+    static async Task<string> Docker(CancellationToken token, params string[] args)
+    {
+        var info = new ProcessStartInfo(docker) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        info.ArgumentList.Add("--context");
+        info.ArgumentList.Add("desktop-linux");
+        foreach (var arg in args) info.ArgumentList.Add(arg);
+        using var child = Process.Start(info)!;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        var output = child.StandardOutput.ReadToEndAsync(timeout.Token);
+        var error = child.StandardError.ReadToEndAsync(timeout.Token);
+        try { await child.WaitForExitAsync(timeout.Token); }
+        catch (OperationCanceledException) { if (!child.HasExited) child.Kill(); throw; }
+        await error;
+        if (child.ExitCode != 0) throw new InvalidOperationException("Docker command failed");
+        return await output;
+    }
+
+    async Task Containers(bool? large, bool gaming, CancellationToken token)
+    {
+        var rows = (await Docker(token, "ps", "-a", "--no-trunc", "--format",
+            "{{.ID}}|{{.Names}}|{{.State}}|{{.Status}}|{{.Label \"hlv.pause-on-ai\"}}"))
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim().Split('|')).ToArray();
+        if (rows.Length == 0 || rows.Any(r => r.Length != 5)) throw new InvalidDataException();
+        var file = Path.Combine(root, "paused.json");
+        var owned = File.Exists(file) ? JsonSerializer.Deserialize<HashSet<string>>(File.ReadAllText(file))! : new();
+        var worker = rows.FirstOrDefault(r => r[1] == "local-whispersubs-gpu-worker");
+        bool held = false;
+        if (worker != null && worker[2] == "exited" && File.Exists(receipt) && (large == true || gaming))
+        {
+            using var state = JsonDocument.Parse(File.ReadAllText(receipt));
+            held = state.RootElement.GetProperty("worker").GetString() == worker[0];
+        }
+        if (!once && owned.RemoveWhere(id => !rows.Any(row => row[0] == id)) != 0)
+            Save("paused.json", owned);
+        foreach (var row in rows)
+        {
+            var (id, name, state, status) = (row[0], row[1], row[2], row[3]);
+            bool healthy = state == "running" && !status.Contains("(unhealthy)");
+            bool idle = (name is "nextcloud-aio-borgbackup" or "nextcloud-aio-watchtower") &&
+                (state == "created" || status.StartsWith("Exited (0)"));
+            bool standby = held && (name == "local-whispersubs-gpu-worker" || name == "local-whispersubs-chunk-proxy" && state == "running");
+            bool ours = state == "paused" && owned.Contains(id);
+            string key = "Docker/" + name;
+            checks[key] = new(healthy || idle || standby || ours, standby ? "AWAC hold: " + status : idle ? "On demand: " + status : status);
+            if (once || row[4] != "true" || !large.HasValue || File.Exists(Path.Combine(root, "maintenance.flag"))) continue;
+            try
+            {
+                if (state != "paused" && owned.Remove(id)) Save("paused.json", owned);
+                if (large.Value && healthy && !owned.Contains(id) && !status.Contains("(health: starting)"))
+                {
+                    await Docker(token, "pause", id);
+                    owned.Add(id);
+                    try { Save("paused.json", owned); }
+                    catch
+                    {
+                        await Docker(token, "unpause", id);
+                        owned.Remove(id);
+                        throw;
+                    }
+                }
+                else if (!large.Value && ours)
+                {
+                    await Docker(token, "unpause", id);
+                    owned.Remove(id);
+                    Save("paused.json", owned);
+                }
+            }
+            catch (Exception ex) { checks[key] = new(false, "Mode change failed: " + ex.GetType().Name); }
+        }
+        checks["Host/Docker inventory"] = new(true, rows.Length + " containers");
+    }
+
+    async Task Publish(CancellationToken token)
+    {
+        var path = Path.Combine(root, "push.json");
+        if (!File.Exists(path)) return;
+        var map = JsonSerializer.Deserialize<Dictionary<string,string>>(File.ReadAllText(path))!;
+        var known = JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(root, "inventory.json")))!;
+        var extra = checks.Keys.Except(known).ToArray();
+        if (extra.Length > 0) checks["Host/HLV Coordinator"] = new(false, "Unregistered: " + string.Join(", ", extra.Take(4)));
+        int failures = 0;
+        await Parallel.ForEachAsync(map, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token }, async (item, ct) => {
+            var check = checks.GetValueOrDefault(item.Key, new Check(false, "No longer in inventory"));
+            if (check.Up && sent.TryGetValue(item.Key, out var last) && last.Up == check.Up &&
+                DateTime.UtcNow - last.Sent < TimeSpan.FromMinutes(3)) return;
+            try
+            {
+                var url = "http://127.0.0.1:4301/api/push/" + Uri.EscapeDataString(item.Value)
+                    + "?status=" + (check.Up ? "up" : "down") + "&msg=" + Uri.EscapeDataString(check.Detail);
+                using var reply = JsonDocument.Parse(await http.GetStringAsync(url, ct));
+                if (reply.RootElement.GetProperty("ok").GetBoolean()) sent[item.Key] = (check.Up, DateTime.UtcNow);
+                else Interlocked.Increment(ref failures);
+            }
+            catch (Exception) { Interlocked.Increment(ref failures); }
+        });
+        if (failures != 0) checks["Host/HLV Coordinator"] = new(false, failures + " unacknowledged pushes");
+    }
+}

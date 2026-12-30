@@ -1,0 +1,149 @@
+"""Rebuild the local Kuma monitor tree while retaining external IDs and notification wiring."""
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import secrets
+import sqlite3
+import subprocess
+import tempfile
+import time
+import urllib.request
+
+ROOT = Path(os.environ["LOCALAPPDATA"]) / "HomeLab" / "Coordinator"
+DB = Path("D:/Docker/Volumes/uptime-kuma/kuma.db")
+COLLECTOR = Path("D:/Docker/Maintenance/Kuma-Collectors/monitors.json")
+KUMA = "local-uptime-kuma"
+DOCKER = r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"
+BACKUP = ROOT / "before-rebuild.db"
+PUSH = ROOT / "push.json"
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def docker(*args):
+    return subprocess.run([DOCKER, "--context", "desktop-linux", *args], timeout=65,
+                          check=True, text=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
+
+
+def check(db):
+    require(db.execute("pragma quick_check").fetchall() == [("ok",)], "Database failed quick_check")
+    require(not db.execute("pragma foreign_key_check").fetchall(), "Broken monitor relationships")
+
+
+def copy_db(source, target):
+    with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True) as src, sqlite3.connect(target) as dst:
+        src.backup(dst)
+        check(dst)
+    src.close()
+    dst.close()
+
+
+def rebuild(path, checks):
+    collector = json.loads(COLLECTOR.read_text(encoding="utf-8-sig"))
+    covered = {"Docker/" + x["target"] for x in collector["monitors"] if x["kind"] == "container"}
+    covered.add("Host/D free space")
+    require(covered <= checks.keys(), "Collector and live inventory disagree")
+    require(all(checks["Host/" + key]["Up"] for key in ["Windows tasks", "Docker inventory", "Host processes"]),
+            "Incomplete discovery")
+    tokens = {}
+    db = sqlite3.connect(path)
+    db.execute("pragma foreign_keys=on")
+    try:
+        check(db)
+        with db:
+            db.execute("begin immediate")
+            db.execute("pragma defer_foreign_keys=on")
+            # These bindings are used by the assistant, the AWAC controller and the WUD maintenance gates.
+            for item in collector["monitors"]:
+                require(db.execute("select 1 from monitor where id=? and push_token=? and active=1",
+                                   (item["monitor_id"], item["push_token"])).fetchone(), "Stale collector mapping")
+            require(db.execute("select name from monitor where id=110").fetchone() == ("WhisperSubs | GPU Worker Health",),
+                    "Unknown monitor tree")
+            tables = ["monitor", "monitor_notification", "monitor_group", "monitor_maintenance", "monitor_tag"]
+            for table in tables:
+                db.execute(f"create temp table prior_{table} as select * from {table}")
+            for table in ["heartbeat", "stat_daily", "stat_hourly", "stat_minutely", "monitor_tls_info", "notification_sent_history"]:
+                db.execute(f"delete from {table}")
+            db.execute("delete from monitor")
+            for table in tables:
+                db.execute(f"insert into {table} select * from prior_{table}")
+            owner, = db.execute("select user_id from monitor where id=54").fetchone()
+            groups = {}
+            for key in sorted(set(checks) - covered):
+                area, _, label = key.partition("/")
+                section = label.split("/")[0] if area == "Task" else area
+                group = {"Docker": "Container coverage", "Host": "System health"}.get(area, "Tasks · " + section)
+                if group not in groups:
+                    groups[group] = db.execute(
+                        "insert into monitor(name,type,user_id,active,parent,interval,retry_interval,timeout) values(?, 'group', ?,1,?,120,30,48)",
+                        (group, owner, 48 if area != "Task" else 51)).lastrowid
+                token = secrets.token_hex(24)
+                tokens[key] = token
+                db.execute("""insert into monitor(name,type,user_id,active,parent,interval,retry_interval,timeout,
+                           maxretries,push_token,description) values(?, 'push', ?,1,?,420,60,2,2,?,?)""",
+                           (label.replace("/", " · "), owner, groups[group], token, "HLV Coordinator / " + key))
+            check(db)
+            require(db.execute("select count(*) from monitor").fetchone()[0] ==
+                    db.execute("select count(*) from prior_monitor").fetchone()[0] + len(tokens) + len(groups),
+                    "Monitor count mismatch")
+            print("Inventory", len(checks), "existing checks reused", len(covered), "new checks", len(tokens), "groups", len(groups))
+    finally:
+        db.close()
+    return tokens
+
+
+def start():
+    docker("start", KUMA)
+    for _ in range(45):
+        try:
+            if urllib.request.urlopen("http://127.0.0.1:4301/", timeout=2).status == 200:
+                return
+        except OSError:
+            pass
+        time.sleep(1)
+    raise RuntimeError("Kuma not ready")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--apply", action="store_true")
+    args = parser.parse_args()
+    data = json.loads((ROOT / "preview.json").read_text())
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(data["at"])
+    require(0 <= age.total_seconds() < 300, "Refresh coordinator preview")
+    require(not PUSH.exists() and not BACKUP.exists(), "Rebuild already staged or applied")
+    with tempfile.TemporaryDirectory(dir=ROOT) as temp:
+        sample = Path(temp) / "preview.db"
+        copy_db(DB, sample)
+        rebuild(sample, data["checks"])
+    if not args.apply:
+        return
+    mount = docker("inspect", "-f", '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}', KUMA)
+    require(Path(mount).resolve() == DB.parent.resolve(), "Unexpected Kuma mount")
+    require(docker("inspect", "-f", "{{.State.Running}}", KUMA) == "true", "Kuma was already offline")
+    docker("stop", "--time", "30", KUMA)
+    changed = False
+    try:
+        copy_db(DB, BACKUP)
+        tokens = rebuild(DB, data["checks"])
+        changed = True
+        new = PUSH.with_suffix(".new")
+        new.write_text(json.dumps(tokens))
+        (ROOT / "inventory.json").write_text(json.dumps(sorted(data["checks"])))
+        start()
+        new.replace(PUSH)
+    except BaseException:
+        if changed:
+            docker("stop", "--time", "30", KUMA)
+            copy_db(BACKUP, DB)
+        start()
+        raise
+
+
+if __name__ == "__main__":
+    main()

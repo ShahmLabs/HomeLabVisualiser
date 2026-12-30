@@ -46,7 +46,25 @@ if ((Get-FileHash -LiteralPath $adapter).Hash -cne 'E107D1C8C4067B08443297445F6A
     (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'GpuPolicy.py')).Hash -cne '875DD85F201CF0F5A5B813C36065DC9CC9F94B6A3D276D3F3CB42D8022C7C0C7') {
     throw 'GPU policy or controller dependencies changed since staging.'
 }
+$services = @{
+    'Assistant.Router.exe' = '0A556292B3D3D24B3E49862CAE8996B188046F0DA94FF8DED1D36B3CCAC493FA'
+    'HomeLink.Gateway.exe' = 'D3565587C052DC8544E5E06FE4628E86C45D0005A42BC23B7A7382C748C7809F'
+}
+foreach ($file in $services.Keys) {
+    $path = Join-Path $PSScriptRoot $file
+    if ((Get-FileHash -LiteralPath $path).Hash -cne $services[$file]) { throw "Unexpected service host $file." }
+    if ($Check -and !([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+            [Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        $info = [Diagnostics.ProcessStartInfo]::new($path,'--check')
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $process = [Diagnostics.Process]::Start($info)
+        if (!$process.WaitForExit(15000)) { $process.Kill(); throw "Service host check timed out for $file." }
+        if ($process.ExitCode -ne 0) { throw "Service host check failed for $file." }
+    }
+}
 $files = 'GpuPolicy.py','HLV.Coordinator.exe','HLV.Coordinator.dll','HLV.Coordinator.runtimeconfig.json','HLV.Coordinator.deps.json'
+$files += $services.Keys
 foreach ($file in $files) {
     $installed = Join-Path $sessionDir $file
     if ((Test-Path -LiteralPath $installed) -and ((Get-FileHash -LiteralPath $installed).Hash -cne
@@ -73,7 +91,11 @@ if ((Get-FileHash -LiteralPath $dockerWorker).Hash -cne 'D1EC1F4AD8D02BC79C5518F
 }
 $dockerArgs = '-I -S -B -c "import sys,subprocess as s;sys.exit(s.call(sys.argv[1:],creationflags=s.CREATE_NO_WINDOW))" ' +
     '"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -NoProfile -NonInteractive -File "' + $dockerWorker + '" -Run'
+$assistantPath = '\HomeLab\Applications\Assistant\'
+$venv = 'D:\Projects\LabMCP\.venv\Scripts\pythonw.exe'
 $jobs = @(
+    @{Name='StartRouter';Path=$assistantPath;Mode='';Service='Assistant.Router.exe';Old=$venv;Args='-B D:\Projects\Assistant\router.py'}
+    @{Name='StartGateway';Path=$assistantPath;Mode='';Service='HomeLink.Gateway.exe';Old=$venv;Args='-B D:\Projects\Assistant\gateway.pyw'}
     @{Name='ReleaseGamingMemory';Path=$cachePath;Mode='gaming';Old='C:\Windows\System32\wscript.exe';Args='//B //NoLogo "C:\Program Files\HomeLab\AWAC\Controller\Run-AwacMemoryReliefHidden.vbs" gaming'}
     @{Name='RefreshDockerCache';Path='\HomeLab\Applications\HomeLabVisualiser\';Mode='--docker-cache';Old='C:\Program Files\Python313\pythonw.exe';Args=$dockerArgs}
     @{Name='ReleaseCacheMemory';Path=$cachePath;Mode='--cache';Old='C:\Windows\System32\wscript.exe';Args='//B //NoLogo "C:\Program Files\HomeLab\AWAC\Controller\Run-AwacMemoryReliefHidden.vbs" cache'}
@@ -92,14 +114,22 @@ $pending = foreach ($job in $jobs) {
     if ($job.Mode -eq 'gaming' -and (!$task.Settings.Enabled -or $task.Settings.MultipleInstances -ne 'IgnoreNew' -or
         $task.Settings.ExecutionTimeLimit -ne 'PT2M' -or $task.Triggers.Count -ne 1 -or !$task.Triggers[0].Enabled -or
         $task.Triggers[0].Repetition.Interval -ne 'PT2M')) { throw 'Unexpected gaming task policy.' }
-    $job.Exe = if ($job.Mode.StartsWith('--')) { $owner } else { $launcher }
+    if ($job.Service -and (!$task.Settings.Enabled -or $task.Settings.MultipleInstances -ne 'IgnoreNew' -or
+        $task.Settings.ExecutionTimeLimit -ne 'PT0S' -or $task.Triggers.Count -ne 2 -or
+        $old.WorkingDirectory -ine 'D:\AI\Assistant' -or $task.Settings.RestartCount -lt 1)) {
+        throw "Unexpected service policy for $($job.Name)."
+    }
+    $job.Exe = if ($job.Service) { Join-Path $sessionDir $job.Service }
+               elseif ($job.Mode.StartsWith('--')) { $owner }
+               else { $launcher }
     if ($job.Name -eq 'MonitorSession' -and (!$task.Settings.Enabled -or $task.Triggers.Count -ne 1 -or
         $task.Triggers[0].CimClass.CimClassName -ne 'MSFT_TaskLogonTrigger' -or $task.Settings.ExecutionTimeLimit -ne 'PT0S' -or
         $task.Settings.MultipleInstances -ne 'IgnoreNew' -or $task.Settings.RestartCount -lt 1)) { throw 'Unexpected session startup policy.' }
-    if ($old.Execute -ieq $job.Exe -and $old.Arguments -ceq $job.Mode) { continue }
+    if ($old.Execute -ieq $job.Exe -and [string]$old.Arguments -ceq $job.Mode) { continue }
     if ($old.Execute -ine $job.Old -or $old.Arguments -cne $job.Args) { throw "The action for $($job.Name) changed since staging." }
     if ($job.Mode -eq 'compact' -and $task.State -ne 'Ready') { throw 'Disk maintenance is busy or disabled.' }
-    $settings = @{Execute=$job.Exe;Argument=$job.Mode}
+    $settings = @{Execute=$job.Exe}
+    if ($job.Mode) { $settings.Argument = $job.Mode }
     if ($job.Name -eq 'MonitorSession') { $settings.WorkingDirectory = $sessionDir }
     elseif ($old.WorkingDirectory) { $settings.WorkingDirectory = $old.WorkingDirectory }
     $job.Action = New-ScheduledTaskAction @settings
@@ -122,7 +152,7 @@ try {
         Set-ScheduledTask -TaskPath $job.Path -TaskName $job.Name -Action $job.Action | Out-Null
         $applied += $job
         $task = Get-ScheduledTask -TaskPath $job.Path -TaskName $job.Name
-        if ($task.Actions.Count -ne 1 -or $task.Actions[0].Execute -ine $job.Exe -or $task.Actions[0].Arguments -cne $job.Mode) {
+        if ($task.Actions.Count -ne 1 -or $task.Actions[0].Execute -ine $job.Exe -or [string]$task.Actions[0].Arguments -cne $job.Mode) {
             throw "Task verification failed for $($job.Name)."
         }
     }

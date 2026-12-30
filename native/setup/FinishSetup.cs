@@ -98,7 +98,8 @@ static class FinishSetup
                     item.ExtractToFile(Path.Combine(folder, item.Name));
                 }
             }
-            foreach (var file in new[] { "HLV.TaskHost.exe", "InstallTaskHost.ps1", "Update-WudHost.ps1", "GpuPolicy.py", "HLV.Coordinator.exe",
+            foreach (var file in new[] { "HLV.TaskHost.exe", "InstallTaskHost.ps1", "Update-WudHost.ps1", "GpuPolicy.py",
+                                         "Assistant.Router.exe", "HomeLink.Gateway.exe", "HLV.Coordinator.exe",
                                          "HLV.Coordinator.dll", "HLV.Coordinator.deps.json", "HLV.Coordinator.runtimeconfig.json" }) {
                 using (var dst = new FileStream(Path.Combine(folder, file), FileMode.CreateNew))
                 using (var src = Bundle(file)) src.CopyTo(dst);

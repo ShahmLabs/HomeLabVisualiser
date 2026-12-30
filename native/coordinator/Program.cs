@@ -1,3 +1,8 @@
+if (args is ["--cache" or "--cache-demand" or "--cache-check"])
+{
+    Environment.ExitCode = CacheRelief.Run(args[0]);
+    return;
+}
 if (args.Contains("--check-session"))
 {
     Environment.ExitCode = await SessionRecovery.Check();

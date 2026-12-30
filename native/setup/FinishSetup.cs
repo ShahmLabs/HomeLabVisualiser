@@ -123,7 +123,7 @@ static class FinishSetup
             }
             Run(folder, "InstallTaskHost.ps1", "-FinishSession");
             Activate(folder);
-            MessageBox.Show("HLV was updated and restarted. Three jobs now use the background task host. HLV takes over OpenCode and Prism at your next sign-in.", Title);
+            MessageBox.Show("HLV was updated and restarted. HLV now handles cache checks and three maintenance jobs. It takes over OpenCode and Prism at your next sign-in.", Title);
             return 0;
         } catch (Exception e) {
             if (!check) MessageBox.Show(e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);

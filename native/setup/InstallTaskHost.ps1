@@ -53,7 +53,16 @@ if ($prism.Actions.Count -ne 1 -or $prism.Actions[0].Execute -ine (Join-Path $en
 if (!(Select-String -LiteralPath 'D:\AI\OpenCode\Workspace\watchdog\Watch-OpenCode.ps1' -SimpleMatch '[switch]$SinglePass' -Quiet)) {
     throw 'Missing OpenCode single-pass helper.'
 }
+$cachePath = '\HomeLab\Applications\AWAC\'
+$worker = Join-Path $env:LOCALAPPDATA 'AWAC\MemoryPressure\Invoke-AwacMemoryRelief.ps1'
+if ((Get-FileHash -LiteralPath $worker).Hash -cne '639AA4CBDB72E9B5C3AE180FB73F4324C2EDD479EE515EDFD730E976ECB0DB2A') {
+    throw 'The cache relief worker changed since staging.'
+}
+$demandArgs = '-I -S -B -c "import subprocess as s,sys;sys.exit(s.call(sys.argv[1:],creationflags=s.CREATE_NO_WINDOW))" ' +
+    '"C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -NonInteractive -WindowStyle Hidden -File "' + $worker + '" -OnDemand'
 $jobs = @(
+    @{Name='ReleaseCacheMemory';Path=$cachePath;Mode='--cache';Old='C:\Windows\System32\wscript.exe';Args='//B //NoLogo "C:\Program Files\HomeLab\AWAC\Controller\Run-AwacMemoryReliefHidden.vbs" cache'}
+    @{Name='ReleaseCacheMemoryOnDemand';Path=$cachePath;Mode='--cache-demand';Old='C:\Program Files\Python313\pythonw.exe';Args=$demandArgs}
     @{Name='CheckTrayStartup';Path='\HomeLab\System\Startup\';Mode='tray';Old='C:\Program Files\PowerShell\7\pwsh.exe';Args='-NoProfile -NonInteractive -WindowStyle Hidden -File "D:\Projects\Assistant\tray-startup.ps1"'}
     @{Name='CheckHealth';Path='\HomeLab\Applications\Assistant\';Mode='health';Old='C:\Windows\System32\wscript.exe';Args='//B //NoLogo D:\Projects\Assistant\monitor.vbs'}
     @{Name='CompactVirtualDisk';Path='\HomeLab\Docker\Maintenance\';Mode='compact';Old='C:\Program Files\PowerShell\7\pwsh.exe';Args='-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "D:\Docker\Maintenance\VHDX\Maintain-Docker.ps1"'}
@@ -65,7 +74,7 @@ $pending = foreach ($job in $jobs) {
     $level = if ($job.Mode -eq 'compact') { 'Highest' } else { 'Limited' }
     if ($task.Actions.Count -ne 1 -or $task.Principal.RunLevel -ne $level -or $task.Principal.LogonType -ne 'Interactive' -or
         $task.Principal.UserId -ine [Environment]::UserName) { throw "Unexpected account or actions for $($job.Name)." }
-    $job.Exe = if ($job.Name -eq 'MonitorSession') { $owner } else { $launcher }
+    $job.Exe = if ($job.Name -eq 'MonitorSession' -or $job.Path -eq $cachePath) { $owner } else { $launcher }
     if ($job.Name -eq 'MonitorSession' -and (!$task.Settings.Enabled -or $task.Triggers.Count -ne 1 -or
         $task.Triggers[0].CimClass.CimClassName -ne 'MSFT_TaskLogonTrigger' -or $task.Settings.ExecutionTimeLimit -ne 'PT0S' -or
         $task.Settings.MultipleInstances -ne 'IgnoreNew' -or $task.Settings.RestartCount -lt 1)) { throw 'Unexpected session startup policy.' }

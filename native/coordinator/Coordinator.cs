@@ -223,38 +223,52 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
 
     readonly HashSet<string> retryProbes = new();
 
-    void SelectProbes(HashSet<int> failed, JsonElement collectors)
-    {
-        // Only rerun the health publishers. Never replay the jobs they report on.
-        if (failed.Contains(118)) retryProbes.Add(@"\HomeLab\Applications\Assistant\CheckHealth");
-        if (failed.Contains(86)) retryProbes.Add(@"\HomeLab\AI\Ollama\VerifyInferenceReadiness");
-        if (collectors.EnumerateArray().Any(row => failed.Contains(row.GetProperty("monitor_id").GetInt32())))
-            retryProbes.Add(@"\HomeLab\Monitoring\Kuma\CollectHealth");
-    }
-
     async Task<Dictionary<string,string>> ReadProbeFailures(CancellationToken token)
     {
         retryProbes.Clear();
-        const string query = "SELECT m.id, NULL AS feed, NULL AS destination FROM monitor m WHERE m.active=1 AND m.type='push' " +
+        const string query = "SELECT m.id, CASE WHEN description LIKE 'HLV Coordinator / %' " +
+            "THEN substr(description, length('HLV Coordinator / ')+1) END AS feed, NULL AS destination " +
+            "FROM monitor m WHERE m.active=1 AND m.type='push' " +
             "AND (SELECT status FROM heartbeat WHERE monitor_id=m.id ORDER BY time DESC,id DESC LIMIT 1) IN (0,2) " +
             "UNION ALL SELECT NULL, substr(description, length('HLV Coordinator / ')+1), push_token FROM monitor " +
             "WHERE active=1 AND type='push' AND description LIKE 'HLV Coordinator / %'";
         var rows = await Docker(token, "exec", "local-uptime-kuma", "sqlite3", "-readonly", "-json", "/app/data/kuma.db", query);
+        return ReadFeeds(rows, @"D:\Docker\Maintenance\Kuma-Collectors\monitors.json");
+    }
+
+    Dictionary<string,string> ReadFeeds(string rows, string collectorFile)
+    {
         using var data = JsonDocument.Parse(rows);
+        // Only retry the publishers. Never replay the jobs they report on.
         var failed = new HashSet<int>();
         var feeds = new Dictionary<string,string>();
         foreach (var row in data.RootElement.EnumerateArray())
         {
-            if (row.GetProperty("feed").GetString() is string key)
+            string? key = row.GetProperty("feed").GetString();
+            var id = row.GetProperty("id");
+            if (id.ValueKind == JsonValueKind.Number)
             {
-                if (!feeds.TryAdd(key, row.GetProperty("destination").GetString() ?? "")) feeds[key] = "";
+                // A stale Down or Pending heartbeat needs a current result even inside the normal send interval.
+                if (key != null) sent.TryRemove(key, out _);
+                else failed.Add(id.GetInt32());
             }
-            else failed.Add(row.GetProperty("id").GetInt32());
+            else if (key != null && !feeds.TryAdd(key, row.GetProperty("destination").GetString() ?? "")) feeds[key] = "";
         }
+        if (failed.Remove(118)) retryProbes.Add(@"\HomeLab\Applications\Assistant\CheckHealth");
+        if (failed.Remove(86)) retryProbes.Add(@"\HomeLab\AI\Ollama\VerifyInferenceReadiness");
         if (failed.Count != 0)
         {
-            using var config = JsonDocument.Parse(File.ReadAllBytes(@"D:\Docker\Maintenance\Kuma-Collectors\monitors.json"));
-            SelectProbes(failed, config.RootElement.GetProperty("monitors"));
+            try
+            {
+                using var config = JsonDocument.Parse(File.ReadAllBytes(collectorFile));
+                if (config.RootElement.GetProperty("monitors").EnumerateArray().Any(row => failed.Contains(row.GetProperty("monitor_id").GetInt32())))
+                    retryProbes.Add(@"\HomeLab\Monitoring\Kuma\CollectHealth");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or
+                                       KeyNotFoundException or InvalidOperationException or FormatException)
+            {
+                checks["Host/HLV Coordinator"] = new(false, "Kuma collector list unavailable: " + ex.GetType().Name);
+            }
         }
         return feeds;
     }
@@ -580,7 +594,8 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         var ports = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(p => p.Port).ToHashSet();
         var retired = checks.Keys.Where(k => k.StartsWith("Task/Media/HEVC/Retire-")).ToArray();
         int failed = retired.Count(k => !checks[k].Up);
-        checks["Host/HEVC retirement jobs"] = new(failed == 0, failed + " failed of " + retired.Length);
+        if (failed != 0 || UnavailableSource("Host/HEVC retirement jobs") == null)
+            checks["Host/HEVC retirement jobs"] = new(failed == 0, failed + " failed of " + retired.Length);
         foreach (var key in retired) checks.Remove(key);
         var status = display?.Status;
         checks["Host/Monitor Remote"] = new(ports.Contains(28896) && status is null or "Ready",
@@ -762,6 +777,34 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         checks["Host/Docker inventory"] = new(ledgerReady && optionsReady, rows.Length + (!ledgerReady ? " containers, pause ownership unreadable" : !optionsReady ? " containers, AI preferences unreadable" : " containers"));
     }
 
+    string? UnavailableSource(string key)
+    {
+        string? source = key switch
+        {
+            "Host/HEVC retirement jobs" or "Host/SSD write audit" or "Host/Steam startup" => "Windows tasks",
+            _ when key.StartsWith("Docker/") => "Docker inventory",
+            _ when key.StartsWith("Service/") => "Windows services",
+            _ when key.StartsWith("Task/") => "Windows tasks",
+            _ when key.StartsWith("Host/") => "Host processes",
+            _ => null
+        };
+        if (source == "Windows tasks" && checks.ContainsKey("Host/Task access")) return "Task access";
+        return source != null && checks.TryGetValue("Host/" + source, out var result) && !result.Up ? source : null;
+    }
+
+    void CompleteInventory(IEnumerable<string> known, HashSet<string> deferred)
+    {
+        foreach (var key in known)
+        {
+            if (key == "Host/New inventory" || checks.ContainsKey(key)) continue;
+            string? source = UnavailableSource(key);
+            checks[key] = new(false, source == null ? "No longer in inventory" : source + " unavailable. State unknown");
+            // Report the source failure now. Do not invent a fresh heartbeat for its unseen children.
+            if (source != null && sent.TryGetValue(key, out var last) && last.Up &&
+                DateTime.UtcNow - last.Sent < TimeSpan.FromMinutes(4)) deferred.Add(key);
+        }
+    }
+
     async Task<bool> Push(string key, string value, CancellationToken token)
     {
         var check = checks.GetValueOrDefault(key, new Check(false, "No longer in inventory"));
@@ -786,6 +829,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
 
     async Task Publish(Dictionary<string,string>? feeds, CancellationToken token)
     {
+        var deferred = new HashSet<string>();
         const string discovery = "Host/New inventory";
         const string health = "Host/HLV Coordinator";
         var map = JsonSerializer.Deserialize<Dictionary<string,string>>(File.ReadAllText(Path.Combine(root, "push.json")))
@@ -805,8 +849,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         {
             var known = JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(root, "inventory.json")))
                 ?? throw new InvalidDataException();
-            foreach (var key in known)
-                if (key != discovery) checks.TryAdd(key, new Check(false, "No longer in inventory"));
+            CompleteInventory(known, deferred);
             var extra = checks.Keys.Except(known).Order().ToArray();
             var down = extra.Where(k => !checks[k].Up).ToArray();
             checks[discovery] = new(down.Length == 0, extra.Length == 0 ? "All checks mapped" :
@@ -825,6 +868,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         {
             checks[discovery] = checks[health] = new(false, "Kuma inventory unavailable");
         }
+        foreach (var key in deferred) map.Remove(key);
         map.Remove(health, out var self);
         var failures = new System.Collections.Concurrent.ConcurrentBag<string>();
         using var batch = CancellationTokenSource.CreateLinkedTokenSource(token);

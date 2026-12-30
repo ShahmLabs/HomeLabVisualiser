@@ -1,5 +1,7 @@
 if (args is ["--editor-boot"])
 {
+    // A logon trigger can arrive after the desktop has taken over. No boot work remains.
+    if (SessionRecovery.SessionRunning()) return;
     using var process = System.Diagnostics.Process.GetCurrentProcess();
     using var user = System.Security.Principal.WindowsIdentity.GetCurrent();
     if (process.SessionId != 0 || new System.Security.Principal.WindowsPrincipal(user)

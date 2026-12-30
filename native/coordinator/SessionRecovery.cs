@@ -109,7 +109,7 @@ sealed class SessionRecovery : BackgroundService
         return worker.ExitCode;
     }
 
-    static bool SessionRunning()
+    internal static bool SessionRunning()
     {
         dynamic? scheduler = null;
         try

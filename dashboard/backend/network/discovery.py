@@ -354,6 +354,8 @@ const history = [];
 const reasons = [];
 function failure(msg) {
     if (!msg) return null;
+    const task = /^.+ failed at [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} · exit (-?[0-9]{1,10}) [(](0x[0-9A-Fa-f]{8})[)] · /.exec(msg);
+    if (task && (Number(task[1]) >>> 0) === Number(task[2])) return 'Task result '+task[2];
     const http = /(?:status code|HTTP)[: ]+([45][0-9]{2})(?![0-9])/i.exec(msg);
     if (http) return 'HTTP '+http[1];
     if (/ECONNREFUSED|connection refused/i.test(msg)) return 'Connection refused';

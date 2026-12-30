@@ -70,8 +70,8 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                 catch (Exception ex) { checks["Host/Assistant router"] = new(false, ex.GetType().Name); }
                 checks["Host/AWAC residency"] = new(large.HasValue, large == true ? "Large model" : large == false ? "Normal" : "Telemetry stale");
                 Observe("Windows services", WindowsServices);
-                apiReady = await NotificationReady(8718, token);
-                bridgeReady = await NotificationReady(8719, token);
+                apiStatus = await NotificationStatus(8718, token);
+                bridgeStatus = await NotificationStatus(8719, token);
                 checks["Host/HLV Coordinator"] = new(true, "Inventory and probe retries checked");
                 Dictionary<string,string>? feeds = null;
                 try { feeds = await ReadProbeFailures(token); }
@@ -163,24 +163,31 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         finally { Marshal.ReleaseComObject(locator); }
     }
 
-    bool apiReady, bridgeReady;
+    string? apiStatus, bridgeStatus;
 
-    async Task<bool> NotificationReady(int port, CancellationToken token)
+    async Task<string?> NotificationStatus(int port, CancellationToken token)
     {
         try
         {
-            using var reply = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.1:{port}/healthz", token));
-            return reply.RootElement.GetProperty("status").GetString() == "ok";
+            using var response = await http.GetAsync($"http://127.0.0.1:{port}/healthz", token);
+            using var reply = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
+            return reply.RootElement.GetProperty("status").GetString() switch
+            {
+                "ok" when response.IsSuccessStatusCode => "ok",
+                "worker stopped" => "Notification delivery worker stopped",
+                "queue stalled" => "Notification queue stalled for over 90 seconds",
+                _ => null
+            };
         }
-        catch (Exception) when (!token.IsCancellationRequested) { return false; }
+        catch (Exception) when (!token.IsCancellationRequested) { return null; }
     }
 
-    void CheckNotification(string key, int port, bool ready, bool dependencyReady, int state, Action start)
+    void CheckNotification(string key, int port, string? status, bool dependencyReady, int state, Action start)
     {
-        // The scheduled launcher exits before its server. Never start a second copy on an occupied port.
+        bool ready = status == "ok";
         bool occupied = !ready && IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(p => p.Port == port);
-        checks[key] = new(ready, ready ? "HTTP health OK" : occupied ? "Listener unhealthy" :
-            !dependencyReady ? "Waiting for notification API" : "Listener missing");
+        checks[key] = new(ready, ready ? "HTTP health OK" : occupied ? status ?? $"Unhealthy listener on TCP {port}" :
+            !dependencyReady ? "Waiting for notification API" : $"Missing listener on TCP {port}");
         Recover(key, ready || occupied || !dependencyReady || state != 3, start);
     }
 
@@ -328,7 +335,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                     if (key is "Task/Monitoring/Notifications/RunServiceAPI" or "Task/Monitoring/Notifications/RunServiceBridge")
                     {
                         bool api = key.EndsWith("RunServiceAPI");
-                        CheckNotification(key, api ? 8718 : 8719, api ? apiReady : bridgeReady, api || apiReady, state, () => task.Run(null));
+                        CheckNotification(key, api ? 8718 : 8719, api ? apiStatus : bridgeStatus, api || apiStatus == "ok", state, () => task.Run(null));
                         continue;
                     }
                     bool resident = restartTasks.Contains(path);

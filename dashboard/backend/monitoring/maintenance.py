@@ -616,7 +616,8 @@ def sync_operator_check(runs):
         policy = launcher in ("5a6fad78fd610831f7ccf940ab43b2effb5aaac9c647d92d86f773d7c5c3fff0",
                               "f0990fc7b8e53dcfb0dbc92e551fb59d845a2b4964a2d0ce4aa47c5aff3afc45")
         native = launcher=="cfe98800deb41767d1b5c34d75e55202c39f908321acd69fedc2c8a39ceab799"
-        pressure = launcher=="28ea4040902b17314d1be5efe06f1b7facbc202114b004ffa72fa4f28ad01117"
+        pressure = launcher in ("28ea4040902b17314d1be5efe06f1b7facbc202114b004ffa72fa4f28ad01117",
+                                "00410cc73b8fe41cc6c4bf6fe69441e21d43dbca4ef76f5a11246c06f05ca482")
         memory = pressure or native or policy or launcher in ("fab1e7a1459f1864b2577e4f81532eb83bced30e840c2eacd638f6221e1b3b18",
                               "000bf42a4af0f8f686966ee810950092dbc2ab430f3eb471cf21df7786f8c69d",
                               "3d8418e4952aad484757f5433faf4a734ffb8c0387930ab9d809f507cd785592",

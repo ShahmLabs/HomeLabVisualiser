@@ -1619,6 +1619,14 @@ class InventoryTests(unittest.TestCase):
             result = maintenance.sync_operator_check(runs)
             self.assertEqual(result["state"],"Policy unverified")
             self.assertEqual(result["unreviewed"],["production_host_memory.py"])
+            pins["production_host_memory.py"]="7fac6da60ba35e4930183ae2f8535be59c30ad48e9f51114f3680522c7b2f6c7"
+            for launcher in ("28ea4040902b17314d1be5efe06f1b7facbc202114b004ffa72fa4f28ad01117",
+                             "00410cc73b8fe41cc6c4bf6fe69441e21d43dbca4ef76f5a11246c06f05ca482"):
+                pins["Start-AWACController.ps1"]=launcher
+                self.assertEqual(maintenance.sync_operator_check(runs)["state"],"Listed on disk")
+            pins["production_host_acceptance.py"]="0"*64
+            pins["Start-AWACController.ps1"]="0"*64
+            self.assertIn("Controller launcher",maintenance.sync_operator_check(runs)["unreviewed"])
 
     def test_sync_holds_are_redacted_and_only_link_to_unique_completed_runs(self):
         import discovery

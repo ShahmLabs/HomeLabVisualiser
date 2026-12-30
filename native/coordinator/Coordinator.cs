@@ -448,6 +448,42 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         return $"{name} failed at {started:yyyy-MM-dd HH:mm:ss} · exit {code} (0x{code:X8}) · {reason}";
     }
 
+    DateTime controllerStarted;
+    FileInfo? controllerPulse;
+
+    Check ControllerProgress(string directory, DateTime started, DateTime now)
+    {
+        // AWAC creates one progress file per run. Only its own watchdog may initiate recovery.
+        try
+        {
+            if (started != controllerStarted)
+            {
+                controllerStarted = started;
+                controllerPulse = null;
+            }
+            controllerPulse?.Refresh();
+            if (controllerPulse == null || !controllerPulse.Exists)
+            {
+                controllerPulse = new DirectoryInfo(directory).EnumerateFiles("r11-progress-*.pulse")
+                    .Where(f => f.Name.Length == 51 && Guid.TryParseExact(f.Name.AsSpan(13, 32), "N", out _) &&
+                        !f.Attributes.HasFlag(FileAttributes.ReparsePoint) && f.CreationTimeUtc >= started.AddSeconds(-1))
+                    .MaxBy(f => f.CreationTimeUtc);
+            }
+            if (controllerPulse == null || controllerPulse.Length == 0)
+                return (now - started).TotalSeconds < 180 ? new(true, "Waiting for AWAC controller startup") :
+                    new(false, "No AWAC progress for this run. Check Controller/state/supervisor-r11-*.log");
+            if (controllerPulse.Attributes.HasFlag(FileAttributes.ReparsePoint)) return new(false, "Unexpected AWAC progress file link");
+            var age = now - controllerPulse.LastWriteTimeUtc;
+            if (age.TotalSeconds < -30) return new(false, "AWAC progress timestamp is in the future. Check system time");
+            return age.TotalSeconds < 180 ? new(true, "AWAC controller progress current") :
+                new(false, $"AWAC progress stalled for {age.TotalSeconds:F0}s. Check Controller/state/supervisor-r11-*.log");
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return new(false, "Cannot read AWAC controller progress: " + ex.GetType().Name);
+        }
+    }
+
     static Check LightingStatus(TimeSpan elapsed, int servers, System.Net.IPEndPoint[] listeners)
     {
         var sdk = listeners.Where(p => p.Port == 46742).ToArray();
@@ -511,6 +547,9 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                     bool shouldRun = resident || key is "Task/Applications/AWAC/StartController" or "Task/System/Hardware/StartOpenRGB";
                     bool ok = running || state == 2 || (!shouldRun && state == 3 && result is 0 or 267011);
                     checks[key] = new(ok, running ? "Running" : state == 2 ? "Queued" : shouldRun && result == 0 ? Path.GetFileName(path) + " stopped unexpectedly after a clean exit" : result == 267011 ? "Never run" : result == 0 ? "Last exit 0" : FailureDetail(path, result, (DateTime)task.LastRunTime));
+                    if (running && key == "Task/Applications/AWAC/StartController")
+                        checks[key] = ControllerProgress(@"C:\Program Files\HomeLab\AWAC\Controller\state",
+                            ((DateTime)task.LastRunTime).ToUniversalTime(), DateTime.UtcNow);
                     if (running && key == "Task/System/Hardware/StartOpenRGB")
                     {
                         try

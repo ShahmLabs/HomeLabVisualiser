@@ -140,6 +140,23 @@ class MediaAdmission:
         self.operators = frozenset(operators)
         self.lock, self.ready, self.reserved, self.ai_enabled = lock, ready, reserved, ai_enabled
 
+    @classmethod
+    def pending_releases(cls, state):
+        """Only resume a previously initialized gate. Never create a missing database."""
+        marker = state/'initial-normal.json'
+        if not marker.is_file() or not (state/'controller.db').is_file():
+            return False
+        if json.loads(marker.read_text()) != {'state': 'Initialized'}:
+            raise RuntimeError('Invalid initialization receipt')
+        paths = [state/(group+'.db') for group in sorted(set(cls.groups.values()))]
+        if not all(path.is_file() for path in paths):
+            return False
+        for path in paths:
+            with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True, timeout=1)) as db:
+                if db.execute('SELECT 1 FROM tickets LIMIT 1').fetchone():
+                    return True
+        return False
+
     def permits(self, group):
         # Read the transition and lease together. Never hold the journal while calling a worker.
         with closing(sqlite3.connect(self.journal, uri=True, timeout=1)) as db:

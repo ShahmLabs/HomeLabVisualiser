@@ -14,6 +14,30 @@ from HlvWorkloads import (Coordination, MAINTENANCE_TASKS, MediaAdmission, Media
 
 
 class MediaListenerTests(unittest.TestCase):
+    def test_restart_requires_receipt_and_existing_media_ticket(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.assertFalse(MediaAdmission.pending_releases(root))
+            self.assertEqual(list(root.iterdir()), [])
+            marker = root/'initial-normal.json'
+            marker.write_text('{"state":"Initialized"}')
+            (root/'controller.db').touch()
+            self.assertFalse(MediaAdmission.pending_releases(root))
+            self.assertFalse((root/'hevc.db').exists())
+            for name in ('hevc', 'photoprism'):
+                with closing(sqlite3.connect(root/(name+'.db'))) as db:
+                    db.execute('CREATE TABLE tickets(token TEXT PRIMARY KEY, producer TEXT)')
+            self.assertFalse(MediaAdmission.pending_releases(root))
+            for name in ('hevc', 'photoprism'):
+                with closing(sqlite3.connect(root/(name+'.db'), isolation_level=None)) as db:
+                    db.execute("INSERT INTO tickets VALUES ('test', ?)", (name,))
+                    self.assertTrue(MediaAdmission.pending_releases(root))
+                    self.assertEqual(db.execute('SELECT count(*) FROM tickets').fetchone(), (1,))
+                    db.execute('DELETE FROM tickets')
+            marker.write_text('{}')
+            with self.assertRaises(RuntimeError):
+                MediaAdmission.pending_releases(root)
+
     def test_stopped_listener_rebinds_without_duplicating_a_live_pipe(self):
         first, second = Mock(failure=None), Mock(failure=None)
         create = Mock(side_effect=[first, second])

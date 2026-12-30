@@ -1624,10 +1624,10 @@ class InventoryTests(unittest.TestCase):
                              "00410cc73b8fe41cc6c4bf6fe69441e21d43dbca4ef76f5a11246c06f05ca482"):
                 pins["Start-AWACController.ps1"]=launcher
                 self.assertEqual(maintenance.sync_operator_check(runs)["state"],"Listed on disk")
-            pins["Start-AWACController.ps1"]="6460188a279d3da77c5722e5fb6ff423446dd2cb96c8fb99b0398af2d1bf0483"
+            pins["Start-AWACController.ps1"]="fc9a92221b80f16bec4548ed24047c2843ea7affb247ea141fbdda3580c12b7f"
             pins["production_host_hlv.py"]=pins["production_host_memory.py"]
             self.assertEqual(maintenance.sync_operator_check(runs)["unreviewed"],["production_host_hlv.py"])
-            pins["production_host_hlv.py"]="b6995ea989bb48d9a10b7bd19a0966a37d1ba1268dd63eeac7aaef11dd624a57"
+            pins["production_host_hlv.py"]="f3155ea119e46f1174c9e6dcf13cbca38ab64cfff5b95c051a3f5e4c49223d16"
             self.assertEqual(maintenance.sync_operator_check(runs)["state"],"Listed on disk")
             pins["production_host_acceptance.py"]="0"*64
             pins["Start-AWACController.ps1"]="0"*64

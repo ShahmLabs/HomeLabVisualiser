@@ -36,6 +36,23 @@ location / {
 
 
 class NetworkTests(unittest.TestCase):
+    def test_management_checks_installed_container_port_and_reviewed_version_before_login(self):
+        from unittest.mock import call, patch
+        import management
+        for kind,name,port,version in (("proxy","local-nginx-proxy-manager",81,"2.17.1"),
+                                       ("kuma","local-uptime-kuma",4301,"2.5.13")):
+            request = dict(kind=kind,id=7,login={})
+            binding = f"127.0.0.1:{port}"
+            with patch.object(management.deployment,"cli",side_effect=[binding,version]) as cli:
+                with self.assertRaisesRegex(management.Refused,"local account"):
+                    management.manage(None,request,False)
+                self.assertEqual(cli.call_args_list,[call("port",name,f"{port}/tcp"),
+                                                     call("exec",name,"node","-p","require('./package.json').version")])
+            for replies,reason in ((["0.0.0.0:81"],"binding"),([binding,"9.9.9"],"version")):
+                with patch.object(management.deployment,"cli",side_effect=replies):
+                    with self.assertRaisesRegex(management.Refused,reason):
+                        management.manage(None,request,False)
+
     def test_route_review_preserves_private_fields_and_rejects_drift(self):
         import sqlite3
         from unittest.mock import patch

@@ -183,10 +183,14 @@ def manage(db,body,apply):
     api = None
     try:
         proxy = kind=="proxy"
-        container,port,version = ("nginx-proxy-manager",81,"2.17.1") if proxy else ("local-uptime-kuma",4301,"2.5.9")
-        if (deployment.cli("port",container,str(port)+"/tcp")!="127.0.0.1:"+str(port) or
-                deployment.cli("exec",container,"node","-p","require('./package.json').version")!=version):
-            raise Refused("The local API binding or version changed. Review compatibility before editing.")
+        service,port,versions = (("local-proxy/nginx-proxy-manager",81,("2.17.1",)) if proxy
+                                 else ("local-monitoring/uptime-kuma",4301,("2.5.9","2.5.13")))
+        container = deployment.MAPPED_RUNTIME[service][0]
+        if deployment.cli("port",container,str(port)+"/tcp")!="127.0.0.1:"+str(port):
+            raise Refused(f"Review the local port binding for {container} on {port} before editing.")
+        version = deployment.cli("exec",container,"node","-p","require('./package.json').version")
+        if version not in versions:
+            raise Refused(f"Review the installed version of {container} before editing. Supported versions include {', '.join(versions)}.")
         login = body["login"]
         if not login.get("username") or not login.get("password"):
             raise Refused("Enter your local account and password.")

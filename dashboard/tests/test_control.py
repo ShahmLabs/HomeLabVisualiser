@@ -585,6 +585,46 @@ class ComposeDeployment(unittest.TestCase):
         for row[31],row[32] in ((5,False),(0,True)):
             self.assertEqual(settings(),[])
 
+    def test_wud_runtime_only_accepts_verified_image_layers_and_unchanged_siblings(self):
+        row = [None]*33
+        row[1:8] = ["/databases-redis-1","sha256:"+"a"*64,"redis:8@sha256:"+"a"*64,
+                    "running","healthy","local-databases","redis"]
+        row[19] = "f"*64
+        root = compose.OVERRIDES[0]/"managed-receipts"
+        base = compose.REVIEW_PROJECTS[row[6]]
+        selected = root/"one"/"candidate.json"
+        other = root/"two"/"candidate.json"
+        row[15] = f"{base},{selected}"
+        project = dict(Directory=str(base.parent),Files=[str(base),str(selected),str(other)],Services=["redis","postgres"])
+        docs = {selected:dict(services={"redis":dict(image=row[3])}),
+                other:dict(services={"postgres":dict(image="postgres:19@sha256:"+"b"*64)}),
+                selected.with_name("receipt.json"):dict(Status="Healthy",Container="databases-redis-1",Candidate=row[2]),
+                other.with_name("receipt.json"):dict(Status="Healthy",Container="databases-postgres-1",Candidate="sha256:"+"b"*64)}
+        def read(path):
+            return json.dumps(docs.get(path,{})), "digest"
+        self.enterContext(patch.object(compose,"read_config",side_effect=read))
+        self.enterContext(patch.object(deployment.network,"read_config",side_effect=read))
+        self.enterContext(patch.object(compose,"project_config",return_value={"redis":row[19]}))
+        self.enterContext(patch.dict(deployment.WUD_BASES,{"local-databases":("digest",)}))
+        def owner():
+            deployment.runtime_hashes.cache_clear()
+            return deployment.runtime_owner(row,{row[6]:project})
+        self.assertTrue(owner())
+        with patch.dict(deployment.WUD_BASES,{"local-databases":("changed",)}):
+            self.assertIsNone(owner())
+        with patch.dict(docs[other]["services"]["postgres"], command="override"):
+            self.assertIsNone(owner())
+        with patch.dict(docs[other],services=docs[selected]["services"]):
+            self.assertIsNone(owner())
+        with patch.dict(docs[selected.with_name("receipt.json")],Status="Failed"):
+            self.assertIsNone(owner())
+        with patch.dict(docs[selected.with_name("receipt.json")],Candidate="sha256:"+"b"*64):
+            self.assertIsNone(owner())
+        with patch.object(compose,"project_config",return_value={"redis":"different"}):
+            self.assertIsNone(owner())
+        row[8] = "dependency"
+        self.assertIsNone(owner())
+
     def test_mapped_runtime_rejects_changed_files_and_dependencies_before_command(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

@@ -19,6 +19,7 @@ Example: Import deployment from the visualiser runtime
 import _winapi
 import hashlib
 from contextlib import ExitStack
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -53,7 +54,7 @@ MAPPED_RUNTIME = {
     "local-webui/open-webui": ("open-webui",None),
     "whispersubs-worker/whisper-subs-worker": ("local-whispersubs-gpu-worker",None),
     "whispersubs-worker/whisper-chunk-proxy": ("local-whispersubs-chunk-proxy",None),
-    "local-proxy/nginx-proxy-manager": ("nginx-proxy-manager","All proxied sites may become unavailable. Active connections will close."),
+    "local-proxy/nginx-proxy-manager": ("local-nginx-proxy-manager","All proxied sites may become unavailable. Active connections will close."),
     "local-monitoring/uptime-kuma": ("local-uptime-kuma","Kuma checks and notifications will pause."),
     "private-dns/coredns": ("private-coredns","Clients using this DNS server may lose name resolution."),
     "local-databases/postgres": ("databases-postgres-1","Database connections will close. In-flight transactions may roll back."),
@@ -1421,12 +1422,92 @@ def photo_peer(row,rows,action):
     return result
 
 
+# Reviewed Compose inputs before the WUD image-only layers. A base edit needs review.
+WUD_BASES = {
+    "local-databases": (
+        "57b88e1e4b9219793e9bf1b8ed92752c7289a37762326c7c1d3dac936aaacc70",
+        "32cf1862978d796915e4f8a07414093590b764bf34540c1cd1d58cf8f6577d51"),
+    "local-proxy": (
+        "d8bb73edb05a50ea7718db8045f9e764a0e9df77d84cd1cc5319de6448c8b949",
+        "e182b0b9708d99861a7c99046e9c512b1b04b75398b0ebe1a60ef9e55b803a3e",
+        "826f45227ba7f361f0afe247bcf07a667e467f13c6d1842e35c95dad01bbb34f",
+        "853898b276bf04cb6dc1b344378f2ec02c2ede6efe798fd6f251802f8ed24557"),
+    "standalone-migration": (
+        "0fab7e9caf5935f916788201afefddb487082522c68c0592676cfea276b931a3",
+        "92cfd7bec0aa7a4d3cfb235f3ff6884ec6a19fe9e25f29e5288daaf3aa4ddce7",
+        "7184853b3e1f09b52f12db8a10ffc9029576916d75a2d48599fd4a4f0ebcbca4"),
+}
+
+
+@lru_cache(maxsize=16)
+def runtime_hashes(project,files,digest):
+    # digest includes the deployment map entry and every file hash.
+    return mapping.project_config(project,files,hashes=True)
+
+
+def wud_owner(row,paths,owner,entry):
+    project,service = row[6:8]
+    files = tuple(map(Path,owner["files"]))
+    base = WUD_BASES[project]
+    if (len(paths)<=len(base) or list(files[:len(paths)])!=paths or
+            tuple(network.read_config(p)[1] for p in files[:len(base)])!=base):
+        return None
+    folders = {"local-databases":"databases","local-proxy":"nginx-proxy-manager",
+               "standalone-migration":"standalone-migration"}
+    if files[0].parent!=mapping.ROOTS[0]/folders[project]:
+        return None
+    if project=="standalone-migration":
+        if len(row[11] or [])!=1:
+            return None
+        mount = row[11][0]
+        if (mount["Type"]!="volume" or not mount["RW"] or mount["Destination"]!="/var/lib/mysql"
+                or not mount.get("Name")):
+            return None
+    selected = None
+    for i,path in enumerate(files[len(base):],len(base)):
+        if path.name!="candidate.json" or path.parent.parent!=mapping.OVERRIDES[0]/"managed-receipts":
+            return None
+        layer = json.loads(network.read_config(path)[0])
+        if layer.keys()!={"services"} or len(layer["services"])!=1:
+            return None
+        name,spec = next(iter(layer["services"].items()))
+        if name not in entry["Services"] or spec.keys()!={"image"}:
+            return None
+        image = spec["image"]
+        if not re.fullmatch(r"[A-Za-z0-9._:/-]+@sha256:[0-9a-f]{64}",image):
+            return None
+        if name==service:
+            if i>=len(paths):  # An unapplied update to this service is a real conflict.
+                return None
+            selected = path,image
+    if selected is None or selected[1]!=row[3] or selected[1].split("@")[1]!=row[2]:
+        return None
+    receipt = json.loads(network.read_config(selected[0].with_name("receipt.json"))[0])
+    if (receipt.get("Status")!="Healthy" or receipt.get("Container")!=row[1][1:]
+            or receipt.get("Candidate")!=row[2]):
+        return None
+    if runtime_hashes(project,files,owner["digest"]).get(service)!=row[19]:
+        # The recorded NPM hash includes the retired Artex network. Only accept the
+        # reviewed image and base layers after Docker reports the shared network.
+        if (project!="local-proxy" or len(files)!=5 or set(row[9])!={"homelab-network"} or
+                row[19]!="d2a0e7c3d475b679d11e601e4822b2f29c5b1ce0b037a0d68973b2b517002533" or
+                row[3]!="jc21/nginx-proxy-manager:2.17.1@sha256:d2af7b6fd844a03d20a4db93d0ec78391d66a87d71682ea84865bbb2493ad7de"):
+            return None
+    return owner["digest"]
+
+
 def runtime_owner(row,projects):
     service = f"{row[6]}/{row[7]}"
     if row[1]!="/"+MAPPED_RUNTIME[service][0] or not row[15] or row[8]:
         return None
     paths = [Path(p) for p in row[15].split(",")]
     owner = mapping.owner_files(projects.get(row[6]),row[7],paths)
+    if (service in (PHOTO_DB,"local-proxy/nginx-proxy-manager","local-databases/redis") and
+            any(Path(file).name=="candidate.json" for file in owner.get("files",()))):
+        try:
+            return wud_owner(row,paths,owner,projects[row[6]])
+        except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+            return None
     if service==PHOTO_DB:
         # Docker still labels this instance with the pre-rename migration document.
         folder = mapping.ROOTS[0]/row[6]

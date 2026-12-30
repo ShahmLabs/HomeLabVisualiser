@@ -2,6 +2,7 @@
   <PropertyGroup>
     <AssemblyTitle>HLV Service Coordinator</AssemblyTitle>
     <Product>HomeLab Visualiser</Product>
+    <FileVersion>1.1.0.0</FileVersion>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <TargetFramework>net8.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>

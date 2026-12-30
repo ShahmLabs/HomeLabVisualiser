@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 sealed class SessionRecovery : BackgroundService
@@ -108,13 +109,34 @@ sealed class SessionRecovery : BackgroundService
         return worker.ExitCode;
     }
 
-    async Task WatchEditor(CancellationToken stop)
+    static bool SessionRunning()
+    {
+        dynamic? scheduler = null;
+        try
+        {
+            scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true)!)!;
+            scheduler.Connect();
+            dynamic folder = scheduler.GetFolder(@"\HomeLab\AI\OpenCode");
+            try
+            {
+                dynamic task = folder.GetTask("MonitorSession");
+                try { return task.State == 4; }
+                finally { Marshal.ReleaseComObject(task); }
+            }
+            finally { Marshal.ReleaseComObject(folder); }
+        }
+        catch (COMException) { return false; } // Keep boot recovery available when the scheduler is offline.
+        finally { if (scheduler != null) Marshal.ReleaseComObject(scheduler); }
+    }
+
+    internal async Task WatchEditor(CancellationToken stop, bool boot = false)
     {
         bool sessionReady = false;
         string? prior = null;
         int failures = 0;
         while (!stop.IsCancellationRequested)
         {
+            if (boot && SessionRunning()) return;
             bool ready = false;
             try { ready = await EditorReady(stop); }
             catch (Exception) when (!stop.IsCancellationRequested) { }
@@ -132,6 +154,7 @@ sealed class SessionRecovery : BackgroundService
                 if ((!sessionReady || (signal != null && signal != prior)) && !File.Exists(maintenance))
                 {
                     int result = await EditorPass(failures, sessionReady, stop);
+                    if (boot && result == 75) return; // Sign-in during the health check.
                     sessionReady = ready && result == 0;
                     if (sessionReady) prior = signal;
                     if (failures >= 3) failures = 0;

@@ -1,3 +1,14 @@
+if (args is ["--editor-boot"])
+{
+    using var process = System.Diagnostics.Process.GetCurrentProcess();
+    using var user = System.Security.Principal.WindowsIdentity.GetCurrent();
+    if (process.SessionId != 0 || new System.Security.Principal.WindowsPrincipal(user)
+        .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+        Environment.ExitCode = 2;
+    else
+        await new SessionRecovery().WatchEditor(CancellationToken.None, boot: true);
+    return;
+}
 if (args is ["--cache" or "--cache-demand" or "--cache-check" or "--docker-cache"])
 {
     Environment.ExitCode = CacheRelief.Run(args[0]);

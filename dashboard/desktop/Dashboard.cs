@@ -868,6 +868,8 @@ partial class Dashboard : Form {
         var monitor=command("Monitoring",131,475,144);
         var ai=command("Local AI",285,475,109);
         var admin=command("Admin session",404,475,162);
+        admin.Visible=ShowPageLink("Settings");
+        monitor.Visible=ai.Visible=level>=1;
         describe(defaults,"Preview the original display settings. Choose Save to keep them.");
         describe(cancel,"Undo unsaved changes to these options.");
         describe(save,"Apply these display settings to your Windows profile.");
@@ -987,6 +989,7 @@ partial class Dashboard : Form {
             rail.AutoScrollPosition=Point.Empty;
             layoutRail();
             if(!ShowPageLink(page)) Navigate("Overview");
+            else if(page=="Preferences") Navigate(page);
         };
         rail.Resize+=delegate { layoutRail(); };
         layoutRail();

@@ -149,18 +149,18 @@ partial class Dashboard {
             Action<int,string,string,string,Action> add=(priority,name,location,aliases,action)=>items.Add(new Destination {
                 priority=priority,name=name,location=location,index=name+" "+location+" "+aliases,open=action
             });
-            add(0,"Admin session","Windows","broker permissions",AdminSession);
-            add(0,"Saved views","Inventory","bookmarks",ViewPicker);
-            foreach(string name in board.Items) add(0,name,"Operations","",()=>{ board.SelectedItem=name; Navigate("Operations"); });
-            foreach(string key in nav.Keys) add(0,PageName(key),"Page","",()=>Navigate(key));
+            if(ShowPageLink("Settings")) add(0,"Admin session","Windows","broker permissions",AdminSession);
+            if(ShowPageLink("Inventory")) add(0,"Saved views","Inventory","bookmarks",ViewPicker);
+            if(ShowPageLink("Operations")) foreach(string name in board.Items) add(0,name,"Operations","",()=>{ board.SelectedItem=name; Navigate("Operations"); });
+            foreach(string key in nav.Keys.Where(ShowPageLink)) add(0,PageName(key),"Page","",()=>Navigate(key));
             var keys=new HashSet<string>(StringComparer.Ordinal);
             foreach(var p in nodes) {
                 string id=p.Key;
                 var node=(Obj)p.Value;
                 string name=ComponentName(node).Replace(" | "," · "),kind=node.Str("kind");
-                if(kind=="container") {
+                if(kind=="container" && ShowPageLink("Environment")) {
                     add(2,name,"Environment",node.Str("name")+" variables",()=>Navigate("Environment",ownerId:id));
-                    add(2,name,PageName("Settings"),node.Str("name")+" settings",()=>Navigate("Settings",ownerId:id));
+                    if(ShowPageLink("Settings")) add(2,name,PageName("Settings"),node.Str("name")+" settings",()=>Navigate("Settings",ownerId:id));
                     foreach(string key in node.Items("environment").OfType<string>()) keys.Add(key);
                 }
                 string source=owners.Str(id);
@@ -173,7 +173,7 @@ partial class Dashboard {
             }
             foreach(var scope in Sources.Map("Windows").Map("environment").Keys)
                 foreach(string key in Sources.Map("Windows").Map("environment").Items(scope).OfType<string>()) keys.Add(key);
-            foreach(string key in keys.OrderBy(k=>k)) add(3,key,"Environment · Variable","",()=>Navigate("Environment","="+key));
+            if(ShowPageLink("Environment")) foreach(string key in keys.OrderBy(k=>k)) add(3,key,"Environment · Variable","",()=>Navigate("Environment","="+key));
             string availability="",notesStatus="";
             bool requested=false;
             Action render=delegate {

@@ -791,6 +791,20 @@ partial class Dashboard : Form {
 
     Panel preferences;
     static string PageName(string key) { return key=="Settings"?"Configuration":key=="Preferences"?"Settings":key; }
+    static readonly string[] Levels={"Simple","Normal","Complex","Sysadmin"};
+    int level;
+    static int PageLevel(string key) {
+        switch(key) {
+            case "Overview": case "Containers": case "Monitors": case "Incidents":
+            case "Media apps": case "Preferences": return 0;
+            case "Inventory": case "Topology map": case "Operations": case "History": return 1;
+            case "Environment": case "Compose": case "Windows": case "Backups": return 2;
+            default: return 3;
+        }
+    }
+
+    bool ShowPageLink(string key) { return training || PageLevel(key)<=level; }
+
     Obj display=new Obj();
     string DisplayFile { get { return Path.Combine(DataFolder,"display.json"); } }
     void InitDisplay() {
@@ -872,6 +886,7 @@ partial class Dashboard : Form {
         admin.Click+=delegate { AdminSession(); };
         save.Click+=delegate {
             var next=options.ToDictionary(x=>x.Key,x=>(object)(x.Value.Checked!=(bool)x.Value.Tag));
+            next["viewMode"]=Levels[level];
             if(display.ContainsKey("mapLayouts")) next["mapLayouts"]=display["mapLayouts"];
             try { File.WriteAllText(DisplayFile,Json.Encode(next)); }
             catch(Exception ex) {
@@ -929,20 +944,52 @@ partial class Dashboard : Form {
             b.SetBounds(D(9),D(y),D(170),D(32));
             b.FlatAppearance.BorderSize=0; b.FlatAppearance.MouseOverBackColor=Header;
             b.Click+=delegate { if(training) TourNavigate(key); else Navigate(key); };
-            nav.Add(key,b); rail.Controls.Add(b); y+=33;
+            b.Tag=key; nav.Add(key,b); rail.Controls.Add(b); y+=33;
         }
-        rail.Resize+=delegate {
-            int pitch=Math.Max(D(27),Math.Min(D(33),(rail.Height-D(106))/nav.Count));
-            int pos=D(64);
+        var mode=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="View mode",
+            Font=TextFont,BackColor=Surface,ForeColor=Ink,Visible=!training};
+        mode.Items.AddRange(Levels);
+        level=training ? 3 : Array.IndexOf(Levels,display.Str("viewMode","Normal"));
+        if(level<0) level=1;
+        mode.SelectedIndex=level;
+        mode.SetBounds(D(14),D(57),D(157),D(28));
+        rail.Controls.Add(mode);
+        Action layoutRail=delegate {
+            int count=nav.Keys.Count(ShowPageLink);
+            int top=training?64:96;
+            int pitch=Math.Max(D(27),Math.Min(D(33),(rail.Height-D(top+42))/count));
+            int pos=D(top);
             rail.SuspendLayout();
             foreach(Control item in rail.Controls) {
-                if(item is Button) {
-                    item.SetBounds(D(9),pos,rail.ClientSize.Width-D(18),pitch-1);
+                var button=item as Button;
+                if(button!=null) {
+                    bool show=ShowPageLink((string)button.Tag);
+                    button.Visible=show;
+                    if(!show) continue;
+                    button.SetBounds(D(9),pos,rail.ClientSize.Width-D(18),pitch-1);
                     pos+=pitch;
                 } else if(item is Panel) { item.Top=pos+D(8); pos+=D(18); }
             }
             rail.ResumeLayout();
         };
+        mode.SelectionChangeCommitted+=delegate {
+            var next=new Obj(display);
+            next["viewMode"]=Levels[mode.SelectedIndex];
+            try { File.WriteAllText(DisplayFile,Json.Encode(next)); }
+            catch(Exception ex) {
+                if(!(ex is IOException || ex is UnauthorizedAccessException)) throw;
+                mode.SelectedIndex=level;
+                MessageBox.Show(this,"Could not save view mode. Check the local data folder.","HLV");
+                return;
+            }
+            display=next;
+            level=mode.SelectedIndex;
+            rail.AutoScrollPosition=Point.Empty;
+            layoutRail();
+            if(!ShowPageLink(page)) Navigate("Overview");
+        };
+        rail.Resize+=delegate { layoutRail(); };
+        layoutRail();
         Controls.Add(content); Controls.Add(rail); content.Dock=DockStyle.Fill;
         content.Controls.AddRange(new Control[]{title,status,find,refresh,guide,tours,metrics,toolbar,grid,footer,priorPage,nextPage});
         guide.AccessibleName="Help for this section (F1)";
@@ -1298,7 +1345,7 @@ partial class Dashboard : Form {
             else if(e.KeyCode==Keys.Escape && page=="Environment" && !showOwners) FilterVariables("");
             else if(e.KeyCode==Keys.Escape && page=="Settings" && !showOwners) FilterVariables("");
             else if(e.KeyCode==Keys.Escape && page=="History" && variableOwner!="") Navigate("History");
-            else if(e.Control && e.KeyCode>=Keys.D1 && e.KeyCode<=Keys.D5) Navigate(nav.Keys.ElementAt(e.KeyCode-Keys.D1));
+            else if(e.Control && e.KeyCode>=Keys.D1 && e.KeyCode<=Keys.D5) Navigate(nav.Keys.Where(ShowPageLink).ElementAt(e.KeyCode-Keys.D1));
             else return;
             e.SuppressKeyPress=true;
         };

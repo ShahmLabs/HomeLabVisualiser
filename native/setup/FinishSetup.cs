@@ -36,6 +36,10 @@ static class FinishSetup
             RedirectStandardError = true, RedirectStandardOutput = true
         };
         start.EnvironmentVariables["PATH"] = @"C:\Program Files\Python313;C:\Program Files\PowerShell\7;C:\Windows\System32;C:\Windows";
+        if (options == "-Start") {
+            start.WorkingDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HomelabVisualizer");
+            start.EnvironmentVariables["PATH"] += ";" + Environment.GetEnvironmentVariable("PATH");
+        }
         using (var process = Process.Start(start)) {
             var error = process.StandardError.ReadToEndAsync();
             var output = process.StandardOutput.ReadToEndAsync();

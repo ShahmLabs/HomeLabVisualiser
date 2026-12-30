@@ -43,14 +43,15 @@ def copy_db(source, target):
     dst.close()
 
 
-def rebuild(path, checks):
+def rebuild(path, checks, existing=None):
     collector = json.loads(COLLECTOR.read_text(encoding="utf-8-sig"))
     covered = {"Docker/" + x["target"] for x in collector["monitors"] if x["kind"] == "container"}
+    covered.update("Service/" + x["target"] for x in collector["monitors"] if x["kind"] == "service")
     covered.add("Host/D free space")
     require(covered <= checks.keys(), "Collector and live inventory disagree")
-    require(all(checks["Host/" + key]["Up"] for key in ["Windows tasks", "Docker inventory", "Host processes"]),
+    require(all(checks["Host/" + key]["Up"] for key in ["Windows tasks", "Windows services", "Docker inventory", "Host processes"]),
             "Incomplete discovery")
-    tokens = {}
+    tokens = dict(existing or {})
     db = sqlite3.connect(path)
     db.execute("pragma foreign_keys=on")
     try:
@@ -64,34 +65,50 @@ def rebuild(path, checks):
                                    (item["monitor_id"], item["push_token"])).fetchone(), "Stale collector mapping")
             require(db.execute("select name from monitor where id=110").fetchone() == ("WhisperSubs | GPU Worker Health",),
                     "Unknown monitor tree")
-            tables = ["monitor", "monitor_notification", "monitor_group", "monitor_maintenance", "monitor_tag"]
-            for table in tables:
-                db.execute(f"create temp table prior_{table} as select * from {table}")
-            for table in ["heartbeat", "stat_daily", "stat_hourly", "stat_minutely", "monitor_tls_info", "notification_sent_history"]:
-                db.execute(f"delete from {table}")
-            db.execute("delete from monitor")
-            for table in tables:
-                db.execute(f"insert into {table} select * from prior_{table}")
+            original = db.execute("select count(*) from monitor").fetchone()[0]
+            if existing is None:
+                tables = ["monitor", "monitor_notification", "monitor_group", "monitor_maintenance", "monitor_tag"]
+                for table in tables:
+                    db.execute(f"create temp table prior_{table} as select * from {table}")
+                for table in ["heartbeat", "stat_daily", "stat_hourly", "stat_minutely", "monitor_tls_info", "notification_sent_history"]:
+                    db.execute(f"delete from {table}")
+                db.execute("delete from monitor")
+                for table in tables:
+                    db.execute(f"insert into {table} select * from prior_{table}")
+            else:
+                mapped = db.execute("select description, push_token from monitor where type='push' and description like 'HLV Coordinator / %'").fetchall()
+                require(len(mapped) == len(existing) and all(existing.get(k.removeprefix("HLV Coordinator / ")) == v
+                                                              for k, v in mapped), "Coordinator mapping drift")
+                covered.update(existing)
             owner, = db.execute("select user_id from monitor where id=54").fetchone()
             groups = {}
+            added_groups = 0
             for key in sorted(set(checks) - covered):
                 area, _, label = key.partition("/")
                 section = label.split("/")[0] if area == "Task" else area
-                group = {"Docker": "Container coverage", "Host": "System health"}.get(area, "Tasks · " + section)
+                group = {"Docker": "Container coverage", "Host": "System health", "Service": "Windows services"}.get(area, "Tasks · " + section)
                 if group not in groups:
-                    groups[group] = db.execute(
-                        "insert into monitor(name,type,user_id,active,parent,interval,retry_interval,timeout) values(?, 'group', ?,1,?,120,30,48)",
-                        (group, owner, 48 if area != "Task" else 51)).lastrowid
+                    parent = 51 if area == "Task" else 50 if area == "Service" else 48
+                    found = db.execute("select id from monitor where type='group' and parent=? and name=? and user_id=?",
+                                       (parent, group, owner)).fetchall()
+                    require(len(found) <= 1, "Ambiguous monitor group")
+                    if found:
+                        groups[group] = found[0][0]
+                    else:
+                        groups[group] = db.execute(
+                            "insert into monitor(name,type,user_id,active,parent,interval,retry_interval,timeout) values(?, 'group', ?,1,?,120,30,48)",
+                            (group, owner, parent)).lastrowid
+                        added_groups += 1
                 token = secrets.token_hex(24)
                 tokens[key] = token
                 db.execute("""insert into monitor(name,type,user_id,active,parent,interval,retry_interval,timeout,
                            maxretries,push_token,description) values(?, 'push', ?,1,?,420,60,2,2,?,?)""",
                            (label.replace("/", " · "), owner, groups[group], token, "HLV Coordinator / " + key))
             check(db)
-            require(db.execute("select count(*) from monitor").fetchone()[0] ==
-                    db.execute("select count(*) from prior_monitor").fetchone()[0] + len(tokens) + len(groups),
+            added = len(tokens) - len(existing or {})
+            require(db.execute("select count(*) from monitor").fetchone()[0] == original + added + added_groups,
                     "Monitor count mismatch")
-            print("Inventory", len(checks), "existing checks reused", len(covered), "new checks", len(tokens), "groups", len(groups))
+            print("Inventory", len(checks), "existing checks reused", len(covered), "new checks", added, "new groups", added_groups)
     finally:
         db.close()
     return tokens
@@ -112,15 +129,29 @@ def start():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--extend", action="store_true", help="Add missing checks without replacing existing monitors or history")
     args = parser.parse_args()
     data = json.loads((ROOT / "preview.json").read_text())
     age = datetime.now(timezone.utc) - datetime.fromisoformat(data["at"])
     require(0 <= age.total_seconds() < 300, "Refresh coordinator preview")
-    require(not PUSH.exists() and not BACKUP.exists(), "Rebuild already staged or applied")
+    inventory = ROOT / "inventory.json"
+    existing = None
+    previous = []
+    backup = BACKUP
+    if args.extend:
+        existing = json.loads(PUSH.read_text())
+        previous = json.loads(inventory.read_text())
+        require(existing and existing.keys() <= set(previous), "Invalid coordinator inventory")
+        backup = ROOT / "before-extend.db"
+    else:
+        require(not PUSH.exists() and not BACKUP.exists(), "Rebuild already staged or applied")
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         sample = Path(temp) / "preview.db"
         copy_db(DB, sample)
-        rebuild(sample, data["checks"])
+        planned = rebuild(sample, data["checks"], existing)
+        if planned == existing:
+            print("No new monitors")
+            return
     if not args.apply:
         return
     mount = docker("inspect", "-f", '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}', KUMA)
@@ -129,18 +160,24 @@ def main():
     docker("stop", "--time", "30", KUMA)
     changed = False
     try:
-        copy_db(DB, BACKUP)
-        tokens = rebuild(DB, data["checks"])
+        copy_db(DB, backup)
+        tokens = rebuild(DB, data["checks"], existing)
         changed = True
         new = PUSH.with_suffix(".new")
         new.write_text(json.dumps(tokens))
-        (ROOT / "inventory.json").write_text(json.dumps(sorted(data["checks"])))
+        updated = inventory.with_suffix(".new")
+        updated.write_text(json.dumps(sorted(set(previous) | data["checks"].keys())))
         start()
         new.replace(PUSH)
+        updated.replace(inventory)
     except BaseException:
         if changed:
             docker("stop", "--time", "30", KUMA)
-            copy_db(BACKUP, DB)
+            copy_db(backup, DB)
+            if existing is None:
+                PUSH.unlink(missing_ok=True)
+            else:
+                PUSH.write_text(json.dumps(existing))
         start()
         raise
 

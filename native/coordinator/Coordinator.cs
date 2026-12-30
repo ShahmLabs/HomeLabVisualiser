@@ -50,12 +50,14 @@ sealed class Coordinator : BackgroundService
                 }
                 catch (Exception ex) { checks["Host/Assistant router"] = new(false, ex.GetType().Name); }
                 checks["Host/AWAC residency"] = new(large.HasValue, large == true ? "Large model" : large == false ? "Normal" : "Telemetry stale");
+                Observe("Windows services", WindowsServices);
                 Observe("Windows tasks", Tasks);
                 Observe("Host processes", Hosts);
                 try { await Containers(large, gaming, token); }
                 catch (Exception ex) { checks["Host/Docker inventory"] = new(false, ex.GetType().Name); }
                 checks["Host/HLV Coordinator"] = new(true, "Inventory checked");
-                if (!preview) await Publish(token);
+                if (preview) checks["Host/New inventory"] = new(true, "Preview");
+                else await Publish(token);
                 Save(preview ? "preview.json" : "status.json", new { at = DateTime.UtcNow, large, gaming, checks });
             }
             catch (Exception ex) { Save("last-error.json", new { at = DateTime.UtcNow, error = ex.GetType().Name }); }
@@ -79,6 +81,41 @@ sealed class Coordinator : BackgroundService
         cooldown[key] = DateTime.UtcNow.AddMinutes(15);
         try { restart(); }
         catch (Exception ex) { checks[key] = new(false, "Restore failed: " + ex.GetType().Name); }
+    }
+
+    void WindowsServices()
+    {
+        dynamic locator = Activator.CreateInstance(Type.GetTypeFromProgID("WbemScripting.SWbemLocator", true)!)!;
+        try
+        {
+            dynamic wmi = locator.ConnectServer(".", @"root\cimv2");
+            try
+            {
+                const string query = "SELECT Name,PathName,State,ExitCode FROM Win32_Service WHERE StartMode='Auto'";
+                string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\";
+                string microsoft = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Microsoft") + "\\";
+                int seen = 0;
+                foreach (dynamic item in wmi.ExecQuery(query))
+                {
+                    try
+                    {
+                        string name = item.Properties_.Item("Name").Value;
+                        string binary = ((string?)item.Properties_.Item("PathName").Value ?? "").TrimStart('"');
+                        if (name != "sshd" && (binary.StartsWith(windows, StringComparison.OrdinalIgnoreCase) ||
+                            binary.StartsWith(microsoft, StringComparison.OrdinalIgnoreCase) ||
+                            binary.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase))) continue;
+                        string state = item.Properties_.Item("State").Value;
+                        bool idle = name == "edgeupdate" && state == "Stopped" && item.Properties_.Item("ExitCode").Value == 0;
+                        checks["Service/" + name] = new(state == "Running" || idle, idle ? "On demand: clean exit" : state);
+                        seen++;
+                    }
+                    finally { Marshal.ReleaseComObject(item); }
+                }
+                if (seen == 0) throw new InvalidDataException();
+            }
+            finally { Marshal.ReleaseComObject(wmi); }
+        }
+        finally { Marshal.ReleaseComObject(locator); }
     }
 
     void Tasks()
@@ -229,8 +266,13 @@ sealed class Coordinator : BackgroundService
         if (!File.Exists(path)) return;
         var map = JsonSerializer.Deserialize<Dictionary<string,string>>(File.ReadAllText(path))!;
         var known = JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(root, "inventory.json")))!;
-        var extra = checks.Keys.Except(known).ToArray();
-        if (extra.Length > 0) checks["Host/HLV Coordinator"] = new(false, "Unregistered: " + string.Join(", ", extra.Take(4)));
+        const string discovery = "Host/New inventory";
+        var extra = checks.Keys.Except(known).Order().ToArray();
+        var down = extra.Where(k => !checks[k].Up).ToArray();
+        checks[discovery] = new(down.Length == 0, extra.Length == 0 ? "All checks mapped" :
+            (down.Length == 0 ? "New: " : "Failed: ") + string.Join(", ", (down.Length == 0 ? extra : down).Take(4)));
+        foreach (var key in known)
+            checks.TryAdd(key, new Check(false, "No longer in inventory"));
         int failures = 0;
         await Parallel.ForEachAsync(map, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token }, async (item, ct) => {
             var check = checks.GetValueOrDefault(item.Key, new Check(false, "No longer in inventory"));

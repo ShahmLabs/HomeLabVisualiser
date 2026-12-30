@@ -1886,6 +1886,7 @@ if type(residency.get('rp_ram_percent')) is int and 0 < residency['rp_ram_percen
     policy['rpRamPercent'] = residency['rp_ram_percent']
 print(json.dumps({'briefHold': hold, 'state': data['Controller health'], 'gates': summary,
                   'pocketRisuOnline': residency.get('pocketrisu_online') if type(residency.get('pocketrisu_online')) is bool else None,
+                  'qwen4': residency.get('qwen4') is True,
                   'policy': policy, 'pressureHold': residency.get('pressure_hold') is True,
                   'desired': residency.get('desired'), 'target': residency.get('target'),
                   'stable': (residency.get('can_change') is True and not residency.get('pressure_hold')

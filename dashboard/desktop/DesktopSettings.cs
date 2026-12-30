@@ -340,6 +340,7 @@ partial class Dashboard {
     }
     static string AwacValue(string key,object v) {
         if(v==null) return "—";
+        if(key=="awacProfile" && ((string)v=="27B" || (string)v=="35B")) return (string)v;
         if(key=="awacProfile") return (string)v=="rp"?"RP":(string)v=="rp-intel"?"RP · Intel":(string)v=="large"?"27B":Sentence((string)v);
         if(v is Obj) {
             var placement=(Obj)v;
@@ -2267,7 +2268,8 @@ partial class Dashboard {
             case "awacProfile":return "Model profile";
             case "runner4B":return "Qwen · 4B";
             case "runner12B":return "Gemma · 12B";
-            case "runner27B":return "Qwen · 27B";
+            case "runner27B":return "DavidAU · 27B";
+            case "runner35B":return "Qwen4 Heretic · 35B";
             case "gatewayModels":return "Gateway models";
             case "otherModels":return "Other resident models";
             case "requestedContext":return "Requested context";

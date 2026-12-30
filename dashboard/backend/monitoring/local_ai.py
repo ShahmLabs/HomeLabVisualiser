@@ -96,12 +96,12 @@ def catalog(endpoint="loopback"):
                 or not re.fullmatch(r"[a-fA-F0-9]{64}", digest)):
             raise ValueError("Invalid model identity")
         params = item["details"]["parameter_size"]
-        if not re.fullmatch(r"[0-9]{1,5}(?:\.\d{1,3})?[KMBT]", params):
+        if not isinstance(params,str) or not re.fullmatch(r"[0-9]{1,5}(?:\.\d{1,3})?[KMBT](?:-A[0-9]{1,5}(?:\.\d{1,3})?B)?", params):
             raise ValueError("Invalid model size")
         small = bool(re.fullmatch(r"4(?:\.\d+)?B", params))
         model = dict(name=name, digest=digest, parameters=params, state="installed", eligible=False)
         quantization = item["details"].get("quantization_level")
-        if isinstance(quantization,str) and re.fullmatch(r"[A-Za-z0-9_]{1,24}",quantization):
+        if isinstance(quantization,str) and re.fullmatch(r"[A-Za-z0-9_-]{1,24}",quantization):
             model["quantization"] = quantization
         row = placements.pop(name, None)
         if row:
@@ -122,7 +122,9 @@ def catalog(endpoint="loopback"):
 # Reviewed AWAC native profiles and gateway digests. A tag alone cannot verify a runner.
 # The dedicated RTX profile serves Q8 weights under the same client alias as the shared 4B runner.
 SOLO_4B_DIGEST = "50ce062dbe80b319b83b6abe505ef551632f48fa242c826abe8c4c994b14cc07"
+COMPACT_4B_DIGEST = "04a40ecea1c4cdb586e0ce970e574db0bf619996f66c67de166bf08a95180c37"
 AWAC_MODELS = {
+    "runner35B": ("OS-Software/Qwen4-35B-A3B-Heretic-v3:ud-iq4_xs", "40c7bdd2fd62becb73f69e1a2b921892047deff976376091ceba6419f8064e01"),
     "runner4B": ("qwen3.5:4b-q4_K_M", "d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04"),
     "runner12B": ("gemma4-uncensored:12b-q4_k_m", "02635254d20e4732b9b2b2ae4504509195ff88e6bd9fb1fac445b20dc9416bea"),
     "runner27B": ("DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs", "b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b"),
@@ -130,13 +132,14 @@ AWAC_MODELS = {
 
 
 def residency_client(*args):
-    folder = Path(os.environ["LOCALAPPDATA"])/"AWAC/Desktop/R11-RP1-UI3-Stream/Client"
-    for name,stamp in (("bridge.py","c19b4dd1c04ec95a4af078e9c2f45b4583055f480f347954022a0772076d55e7"),
+    folder = Path("C:/Program Files/HomeLab/AWAC/Desktop/Client")
+    for name,stamp in (("bridge.py","e9b6301a3a1a14122a54ed0efde994f4e0a8fc8e9cfd12f44850532a56ff3844"),
                        ("win_pipe.py","1a25c832a67cde85a3bdb695281fb437beffa108569c9fec7978f18de94630e7")):
         path = folder/name
         if path.resolve(strict=True)!=path or hashlib.sha256(path.read_bytes()).hexdigest()!=stamp:
             raise ValueError("The AWAC desktop client changed. Check the installed release.")
-    return json.loads(run(sys.executable,"-IB",str(folder/"bridge.py"),*args))
+    timeout = 105 if args[0]=="command" else 20
+    return json.loads(run(sys.executable,"-IB",str(folder/"bridge.py"),*args,timeout=timeout))
 
 
 def residency_options():
@@ -156,6 +159,11 @@ def residency_options():
                 if model.get("context")!=size*1024:
                     actions[f"residency-context-{size}k"] = f"Switch to {size}K context"
     elif model.get("state")=="unloaded" and model.get("action")=="load":
+        if model.get("game_name") and not model.get("game_override"):
+            raise ValueError("Game Mode is protecting GPU memory. Review the AWAC game controls.")
+        if model.get("qwen4_available") is True:
+            actions["residency-load-qwen4-64k"] = "Load 35B · 64K context"
+            actions["residency-load-qwen4"] = "Load 35B · 128K context"
         if model.get("context_selection"):
             for size in (64,128):
                 actions[f"residency-load-{size}k"] = f"Load 27B · {size}K context"
@@ -167,7 +175,7 @@ def residency_options():
                 actions[f"residency-load-rp-mtp{draft}"] = f"Load RP · MTP {draft}"
     if not actions:
         raise ValueError("AWAC has no available model changes. Refresh after the current transition.")
-    current = {"normal":"Normal","rp":"RP","rp-intel":"RP · Intel","large":"27B"}.get(model.get("profile"),model["state"])
+    current = {"normal":"Normal","rp":"RP","rp-intel":"RP · Intel","large":"35B" if model.get("qwen4") else "27B"}.get(model.get("profile"),model["state"])
     if model.get("context"):
         current += f" · {model['context']//1024}K context"
     if model.get("draft"):
@@ -267,7 +275,10 @@ def placement(snapshot):
     profile, policy = node.get("profile"), node.get("policy",{})
     state = ("Memory hold" if node.get("pressureHold") else "Matches" if node.get("placementStable") else
              "Changing" if node.get("residency") in ("loading","unloading","recovering") else "Unverified")
-    rows = [dict(key="awacProfile",expected=node.get("requestedProfile"),effective=profile,status=state,
+    display = "35B" if node.get("qwen4") else "27B"
+    requested = node.get("requestedProfile")
+    rows = [dict(key="awacProfile",expected=display if requested=="large" else requested,
+                 effective=display if profile=="large" else profile,status=state,
                  observedAt=awac["observed"])]
     if not gateway.get("nodes") or not fresh(snapshot,gateway):
         rows.append(dict(key="gatewayModels",status="Stale" if gateway.get("observed") else "Unavailable",
@@ -276,14 +287,20 @@ def placement(snapshot):
         resident = {m["name"]:m for m in gateway["nodes"].values() if m["kind"]=="model" and m["state"]=="resident"}
         expected = {}
         if state=="Matches":
-            expected["runner4B"] = dict(device="Vulkan" if profile in ("large","rp-intel") else "CUDA0",
-                                        context=32768 if profile=="normal" else 16384)
+            large = profile=="large"
+            context = policy.get("requestedContext")
+            # Compact 4B moves to Intel at 128K, but runs on CUDA at 64K.
+            intel = profile=="rp-intel" or (large and context==131072)
+            expected["runner4B"] = dict(device="Vulkan" if intel else "CUDA0",
+                                        context=262144 if profile=="normal" else 4096 if large else 16384)
             if profile!="normal":
-                key = "runner27B" if profile=="large" else "runner12B"
-                expected[key] = dict(device="CUDA0",context=policy.get("requestedContext"))
+                key = ("runner35B" if node.get("qwen4") else "runner27B") if large else "runner12B"
+                expected[key] = dict(device="CUDA0",context=context)
         for key,(name,digest) in AWAC_MODELS.items():
             if key=="runner4B" and profile=="normal":
                 digest = SOLO_4B_DIGEST
+            elif key=="runner4B" and profile=="large":
+                digest = COMPACT_4B_DIGEST
             model, rule = resident.pop(name,None), expected.get(key)
             if not model and not rule:
                 continue

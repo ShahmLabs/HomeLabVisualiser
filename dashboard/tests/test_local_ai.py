@@ -45,7 +45,7 @@ class BriefTests(unittest.TestCase):
         controller = dict(profile="rp-intel",requestedProfile="rp",placementStable=True,
                           policy=dict(requestedContext=262144,rpMaxOutputTokens=4096))
         models = {key:dict(kind="model",name=name,digest=digest,state="resident",device="CUDA0",context=262144)
-                  for key,(name,digest) in ai.AWAC_MODELS.items() if key!="runner27B"}
+                  for key,(name,digest) in ai.AWAC_MODELS.items() if key in ("runner4B","runner12B")}
         models["runner4B"].update(device="Vulkan1",context=16384)
         gateway = dict(nodes=models,observed=now)
         self.snapshot["sources"].update(AWAC=dict(nodes={"controller:AWAC":controller},observed=now),Ollama=gateway)
@@ -64,6 +64,8 @@ class BriefTests(unittest.TestCase):
         models["runner4B"]["context"] = 32768
         self.assertEqual(statuses()["runner4B"],"Unverified")
         models["runner4B"]["digest"] = ai.SOLO_4B_DIGEST
+        self.assertEqual(statuses()["runner4B"],"Mismatch")
+        models["runner4B"]["context"] = 262144
         self.assertEqual(statuses()["runner4B"],"Matches")
         controller.update(placementStable=False,residency="unloading")
         self.assertEqual(statuses()["runner4B"],"Changing")
@@ -101,6 +103,41 @@ class BriefTests(unittest.TestCase):
                 ai.residency_apply(db,approval)
             self.assertEqual(saves,[("rp-policy-set",dict(before=before,after=after))])
 
+    def test_mixture_of_experts_does_not_break_the_catalog(self):
+        name, digest = ai.AWAC_MODELS["runner35B"]
+        model = dict(name=name,digest=digest,details=dict(parameter_size="35B-A3B",quantization_level="UD-IQ4_XS"))
+        with patch.object(ai,"request",side_effect=[{"models":[self.model,model]}, {"models":[self.resident]}]):
+            small, large = ai.catalog()
+        self.assertTrue(small["eligible"])
+        self.assertFalse(large["eligible"])
+        self.assertEqual(large["quantization"],"UD-IQ4_XS")
+        model["details"]["parameter_size"] = "35B-unverified"
+        with patch.object(ai,"request",side_effect=[{"models":[model]}, {"models":[]}]), self.assertRaises(ValueError):
+            ai.catalog()
+
+    def test_coding_runner_identity_and_compact_4b_placement(self):
+        now = time.time()
+        for coding in ("runner27B","runner35B"):
+            for context, device in ((65536,"CUDA0"),(131072,"Vulkan0")):
+                with self.subTest(model=coding, context=context):
+                    controller = dict(profile="large", requestedProfile="large", qwen4=coding=="runner35B",
+                                      placementStable=True, policy=dict(requestedContext=context))
+                    models = {key:dict(kind="model", name=name, digest=digest, state="resident",
+                                       device="CUDA0", context=context)
+                              for key,(name,digest) in ai.AWAC_MODELS.items() if key in (coding,"runner4B")}
+                    models["runner4B"].update(digest=ai.COMPACT_4B_DIGEST, device=device, context=4096)
+                    self.snapshot["sources"].update(AWAC=dict(nodes={"controller:AWAC":controller}, observed=now),
+                                                    Ollama=dict(nodes=models, observed=now))
+                    rows = {r["key"]:r for r in ai.placement(self.snapshot)}
+                    self.assertEqual(set(rows), {"awacProfile", "runner4B", coding})
+                    self.assertEqual(rows["awacProfile"]["effective"], coding.removeprefix("runner"))
+                    self.assertTrue(all(r["status"]=="Matches" for r in rows.values()))
+                    models["runner4B"]["context"] = 16384
+                    models[coding]["digest"] = "0"*64
+                    rows = {r["key"]:r["status"] for r in ai.placement(self.snapshot)}
+                    self.assertEqual(rows["runner4B"], "Mismatch")
+                    self.assertEqual(rows[coding], "Unverified")
+
     def test_residency_rechecks_controller_and_consumes_each_approval_once(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
@@ -117,6 +154,13 @@ class BriefTests(unittest.TestCase):
         with patch.object(ai,"residency_client",side_effect=client):
             with self.assertRaises(ValueError):
                 ai.residency_preview(db,dict(action="maintenance"))
+            self.assertNotIn("residency-load-qwen4",ai.residency_options()["actions"])
+            with patch.dict(model,qwen4_available=True):
+                for suffix, size in (("-64k","64K"),("","128K")):
+                    preview = ai.residency_preview(db,dict(action="residency-load-qwen4"+suffix))
+                    self.assertIn(size, preview["plan"]["after"])
+                with patch.dict(model,game_name="Game"), self.assertRaises(ValueError):
+                    ai.residency_options()
             approval = ai.residency_preview(db,dict(action="residency-load-64k"))
             with patch.dict(model,can_change=False), self.assertRaises(ValueError):
                 ai.residency_apply(db,approval)

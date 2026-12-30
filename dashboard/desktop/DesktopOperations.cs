@@ -503,8 +503,8 @@ partial class Dashboard {
         add("Defender records",stop.Str("startRecord")+" → "+stop.Str("stopRecord"));
     }
     static void ControllerEvidence(Action<string,string> add,Obj n) {
-        if(n.ContainsKey("profile")) add("Model profile",AwacValue("awacProfile",n.Get("profile")));
-        if(n.ContainsKey("requestedProfile")) add("Requested profile",AwacValue("awacProfile",n.Get("requestedProfile")));
+        if(n.ContainsKey("profile")) add("Model profile",n.Str("profile")=="large" && n.Yes("qwen4")?"35B":AwacValue("awacProfile",n.Get("profile")));
+        if(n.ContainsKey("requestedProfile")) add("Requested profile",n.Str("requestedProfile")=="large" && n.Yes("qwen4")?"35B":AwacValue("awacProfile",n.Get("requestedProfile")));
         if(n.ContainsKey("placementStable")) add("Model placement",n.Yes("placementStable")?"Stable":"Not stable");
         if(n.ContainsKey("pressureHold")) add("Memory pressure hold",Val(n.Get("pressureHold")));
         foreach(var pair in n.Map("policy")) add(LabelFor(pair.Key),AwacValue(pair.Key,pair.Value));

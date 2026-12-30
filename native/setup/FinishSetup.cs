@@ -1,5 +1,6 @@
 // Embed HLV.zip, KumaSync.py, HLV.TaskHost.exe, GpuPolicy.py, Update-WudHost.ps1 and InstallTaskHost.ps1 by file name.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -72,6 +73,60 @@ static class FinishSetup
         if (UpdateRequired()) throw new IOException("AWAC installation failed.");
     }
 
+    static string MeasureStorage(string path)
+    {
+        long bytes = 0, files = 0, links = 0, unreadable = 0;
+        var pending = new Stack<DirectoryInfo>();
+        var root = new DirectoryInfo(path);
+        var parents = new Stack<DirectoryInfo>();
+        for (var dir = root; dir != null; dir = dir.Parent) parents.Push(dir);
+        foreach (var dir in parents) {
+            if (!dir.Exists) return path + ",0,0,0,1,Unavailable";
+            if ((dir.Attributes & FileAttributes.ReparsePoint) != 0) return path + ",0,0,1,0,SkippedLink";
+        }
+        pending.Push(root);
+        while (pending.Count != 0) {
+            var dir = pending.Pop();
+            try {
+                foreach (var item in dir.EnumerateFileSystemInfos()) {
+                    if ((item.Attributes & FileAttributes.ReparsePoint) != 0) links++;
+                    else if (item is DirectoryInfo) pending.Push((DirectoryInfo)item);
+                    else { bytes += ((FileInfo)item).Length; files++; }
+                }
+            } catch (IOException) { unreadable++; }
+              catch (UnauthorizedAccessException) { unreadable++; }
+        }
+        return String.Join(",", path, files, bytes, links, unreadable, unreadable + links == 0 ? "Counted" : "Partial");
+    }
+
+    static void AuditStorage(string folder)
+    {
+        const string report = @"C:\Program Files\HomeLab\Maintenance\ProtectedStorage.csv";
+        string draft = Path.Combine(folder, "ProtectedStorage.csv");
+        using (var writer = new StreamWriter(draft)) {
+            writer.WriteLine("Folder,Files,LogicalBytes,SkippedLinks,ReadErrors,Status");
+            foreach (var path in new[] {
+                @"D:\Docker\Compose\wud\Backups\DiscordFormat-20261109-020250",
+                @"D:\Docker\Maintenance\AWAC-Activation-Review-20261130-003815-548",
+                @"D:\Docker\Maintenance\AWAC-Backend-20261129-155319-415",
+                @"D:\Docker\Maintenance\AWAC-Backend-Review-20261130-001414-325",
+                @"D:\Docker\Maintenance\AWAC-Docker-20261129-022252-666\candidate",
+                @"D:\Docker\Maintenance\AWAC-Docker-20261129-022252-666\original",
+                @"D:\Docker\Maintenance\AWAC-Isolation-20261129-025144-699\candidate",
+                @"D:\Docker\Maintenance\AWAC-Isolation-20261129-025144-699\original",
+                @"D:\Docker\Maintenance\AWAC-MemoryObserver",
+                @"D:\Docker\Maintenance\AWAC-Nextcloud-20261129-135846-442",
+                @"D:\Docker\Maintenance\AWAC-Runtime-Preparation-20261129-151204-766",
+                @"D:\Docker\Maintenance\AWAC-WorkerHooks-20261129-024826-307",
+                @"D:\Docker\Maintenance\AWAC-Workers-20261129-024047-810",
+                @"D:\Docker\Maintenance\Kuma-Collectors\WhisperSubs",
+                @"D:\Docker\Maintenance\Notification-ServiceAPI\Monitors"
+            }) writer.WriteLine(MeasureStorage(path));
+        }
+        if (File.Exists(report)) File.Replace(draft, report, null);
+        else File.Move(draft, report);
+    }
+
     static void Activate(string folder)
     {
         string session = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -108,6 +163,11 @@ static class FinishSetup
             if (publish) {
                 Publish(folder);
                 Run(folder, "InstallTaskHost.ps1", "");
+                try { AuditStorage(folder); }
+                catch (Exception e) {
+                    MessageBox.Show("Protected folder counts could not be saved. HLV setup will continue."
+                        + Environment.NewLine + e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
                 try { Run(folder, "Update-WudHost.ps1", "-Apply"); }
                 catch (InvalidOperationException e) {
                     MessageBox.Show("WUD release verification failed. Check the backup before retrying. HLV setup will continue."

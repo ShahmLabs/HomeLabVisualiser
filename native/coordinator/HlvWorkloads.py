@@ -1,6 +1,7 @@
 """HLV workload policy. Hosted in the single controller thread that owns the journal."""
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import time
@@ -94,6 +95,56 @@ class ProductionTasks:
 
     def paused(self):
         return all(not row['enabled'] and row['state'] == 'Disabled' for row in self._batch(self.names).values())
+
+
+class MediaAdmission:
+    """HLV owns media admission. The host supplies the pipe, AI and update interlocks."""
+    groups = {'photoprism': 'photoprism', 'hevc': 'hevc', 'hevc-validation': 'hevc', 'nextcloud-hevc': 'hevc'}
+
+    def __init__(self, journal, boundaries, operators, lock, ready, reserved, ai_enabled):
+        self.journal = Path(journal).resolve().as_uri() + '?mode=ro'
+        self.gates = {name: boundaries[name] for name in set(self.groups.values())}
+        self.operators = frozenset(operators)
+        self.lock, self.ready, self.reserved, self.ai_enabled = lock, ready, reserved, ai_enabled
+
+    def permits(self, group):
+        # Read the transition and lease together. Never hold the journal while calling a worker.
+        with closing(sqlite3.connect(self.journal, uri=True, timeout=1)) as db:
+            row = db.execute('''SELECT data, EXISTS(SELECT 1 FROM ownership), EXISTS(SELECT 1 FROM lease_intent)
+                                FROM coordination WHERE id=1''').fetchone()
+        if row is None or row[1] or row[2]:
+            return False
+        state = json.loads(row[0])
+        if not isinstance(state, dict) or state.get('target', True) is not None or not isinstance(state.get('snapshots'), dict):
+            return False
+        if state.get('mode') == 'maintenance':
+            return group == 'hevc' and set(state['snapshots']) == {'kuma', 'photo', 'ollama'}
+        return state.get('mode') == 'normal' and state['snapshots'] == {} and (group != 'photoprism' or self.ai_enabled())
+
+    def dispatch(self, identity, request):
+        if identity not in self.operators or not isinstance(request, dict):
+            raise PermissionError('Media worker denied')
+        producer = request.get('producer')
+        if not isinstance(producer, str) or producer not in self.groups:
+            raise PermissionError('Unknown media worker')
+        group = self.groups[producer]
+        gate = self.gates[group]
+        if request.get('action') == 'worker-leave':
+            # Outstanding jobs must be able to drain even while a mode change holds the admission lock.
+            ticket = request.get('token')
+            if set(request) != {'action', 'producer', 'token'} or not isinstance(ticket, str) or not re.fullmatch('[0-9a-f]{32}', ticket):
+                raise ValueError('Invalid media ticket')
+            gate.leave(ticket, producer)
+            return {'released': True}
+        if request.get('action') != 'worker-enter' or set(request) != {'action', 'producer'}:
+            raise ValueError('Expected media worker entry or release')
+        with self.lock:
+            if not self.ready() or self.reserved() or not self.permits(group):
+                return {'admitted': False}
+            try:
+                return {'admitted': True, 'token': gate.enter(producer)}
+            except PermissionError:
+                return {'admitted': False}
 
 
 class WorkloadPause:

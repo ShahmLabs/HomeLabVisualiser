@@ -4,11 +4,94 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from HlvWorkloads import (Coordination, MAINTENANCE_TASKS, ProductionTasks,
+from HlvWorkloads import (Coordination, MAINTENANCE_TASKS, MediaAdmission, ProductionTasks,
                           TRAINING_TASKS, WorkloadPause, held_tasks)
+
+
+class MediaAdmissionTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / 'controller.db'
+        self.db = sqlite3.connect(self.path, isolation_level=None)
+        self.addCleanup(self.db.close)
+        self.db.executescript('CREATE TABLE coordination(id INTEGER PRIMARY KEY, data TEXT);'
+                              'CREATE TABLE ownership(id INTEGER); CREATE TABLE lease_intent(id INTEGER);')
+        self.mode('normal')
+        self.lock = Lock()
+        self.photo, self.hevc = Mock(), Mock()
+        self.ticket = 'b' * 32
+        self.photo.enter.return_value = self.hevc.enter.return_value = self.ticket
+        self.ready, self.reserved, self.ai = Mock(return_value=True), Mock(return_value=False), Mock(return_value=True)
+        self.policy = MediaAdmission(self.path, {'photoprism': self.photo, 'hevc': self.hevc}, ['operator'],
+                                     self.lock, self.ready, self.reserved, self.ai)
+
+    def mode(self, mode, target=None):
+        snapshots = dict.fromkeys(('kuma', 'photo', 'ollama')) if mode == 'maintenance' else {}
+        self.db.execute('INSERT OR REPLACE INTO coordination VALUES (1,?)',
+                        (json.dumps(dict(mode=mode, target=target, snapshots=snapshots)),))
+
+    def enter(self, name):
+        return self.policy.dispatch('operator', dict(action='worker-enter', producer=name))['admitted']
+
+    def test_ai_disable_only_blocks_photo_and_maintenance_keeps_hevc(self):
+        self.assertTrue(self.enter('photoprism'))
+        self.ai.return_value = False
+        self.assertFalse(self.enter('photoprism'))
+        self.assertTrue(self.enter('hevc'))
+        self.ai.return_value = True
+        self.mode('maintenance')
+        self.assertFalse(self.enter('photoprism'))
+        for name in ('hevc', 'hevc-validation', 'nextcloud-hevc'):
+            self.assertTrue(self.enter(name))
+            self.hevc.enter.assert_called_with(name)
+
+    def test_transition_lease_recovery_and_update_exclude_new_work(self):
+        for mode, target in [('normal', 'maintenance'), ('maintenance', 'normal'), ('maintenance', 'training'),
+                             ('training', None), ('unknown', None)]:
+            self.mode(mode, target)
+            self.assertFalse(self.enter('hevc'))
+        self.mode('normal')
+        for table in ('ownership', 'lease_intent'):
+            self.db.execute('INSERT INTO ' + table + ' VALUES (1)')
+            self.assertFalse(self.enter('hevc'))
+            self.db.execute('DELETE FROM ' + table)
+        self.ready.return_value = False
+        self.assertFalse(self.enter('hevc'))
+        self.ready.return_value = True
+        self.reserved.return_value = True
+        self.assertFalse(self.enter('hevc'))
+        self.hevc.enter.assert_not_called()
+        self.reserved.return_value = False
+        self.hevc.enter.side_effect = PermissionError('gate closed')
+        self.assertFalse(self.enter('hevc'))
+
+    def test_release_needs_neither_journal_nor_admission_lock(self):
+        self.db.close()
+        self.path.unlink()
+        self.policy.lock = Mock()
+        request = dict(action='worker-leave', producer='nextcloud-hevc', token=self.ticket)
+        self.assertEqual(self.policy.dispatch('operator', request), {'released': True})
+        self.hevc.leave.assert_called_once_with(self.ticket, 'nextcloud-hevc')
+        self.ready.assert_not_called()
+        with self.assertRaises(ValueError):
+            self.policy.dispatch('operator', dict(request, token='invalid'))
+        self.hevc.leave.assert_called_once()
+
+    def test_only_authorized_media_commands_reach_the_gate(self):
+        request = dict(action='worker-enter', producer='hevc')
+        with self.assertRaises(PermissionError):
+            self.policy.dispatch('other', request)
+        with self.assertRaises(PermissionError):
+            self.enter('unknown')
+        for change in (dict(action='normal'), dict(action='acquire'), dict(token=self.ticket)):
+            with self.assertRaises(ValueError):
+                self.policy.dispatch('operator', dict(request, **change))
+        self.hevc.enter.assert_not_called()
 
 
 class WorkloadTests(unittest.TestCase):

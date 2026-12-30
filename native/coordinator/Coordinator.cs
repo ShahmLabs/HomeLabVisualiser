@@ -73,7 +73,7 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
                 apiReady = await NotificationReady(8718, token);
                 bridgeReady = await NotificationReady(8719, token);
                 checks["Host/HLV Coordinator"] = new(true, "Inventory and probe retries checked");
-                HashSet<string>? feeds = null;
+                Dictionary<string,string>? feeds = null;
                 try { feeds = await ReadProbeFailures(token); }
                 catch (Exception ex) {
                     retryProbes.Clear();
@@ -203,22 +203,22 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
             retryProbes.Add(@"\HomeLab\Monitoring\Kuma\CollectHealth");
     }
 
-    async Task<HashSet<string>> ReadProbeFailures(CancellationToken token)
+    async Task<Dictionary<string,string>> ReadProbeFailures(CancellationToken token)
     {
         retryProbes.Clear();
-        const string query = "SELECT m.id, NULL AS feed FROM monitor m WHERE m.active=1 AND m.type='push' " +
+        const string query = "SELECT m.id, NULL AS feed, NULL AS destination FROM monitor m WHERE m.active=1 AND m.type='push' " +
             "AND (SELECT status FROM heartbeat WHERE monitor_id=m.id ORDER BY time DESC,id DESC LIMIT 1) IN (0,2) " +
-            "UNION ALL SELECT NULL, substr(description, length('HLV Coordinator / ')+1) FROM monitor " +
+            "UNION ALL SELECT NULL, substr(description, length('HLV Coordinator / ')+1), push_token FROM monitor " +
             "WHERE active=1 AND type='push' AND description LIKE 'HLV Coordinator / %'";
         var rows = await Docker(token, "exec", "local-uptime-kuma", "sqlite3", "-readonly", "-json", "/app/data/kuma.db", query);
         using var data = JsonDocument.Parse(rows);
         var failed = new HashSet<int>();
-        var feeds = new HashSet<string>();
+        var feeds = new Dictionary<string,string>();
         foreach (var row in data.RootElement.EnumerateArray())
         {
             if (row.GetProperty("feed").GetString() is string key)
             {
-                if (!feeds.Add(key)) throw new InvalidDataException("Duplicate coordinator feed");
+                if (!feeds.TryAdd(key, row.GetProperty("destination").GetString() ?? "")) feeds[key] = "";
             }
             else failed.Add(row.GetProperty("id").GetInt32());
         }
@@ -551,16 +551,23 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
         return false;
     }
 
-    async Task Publish(HashSet<string>? feeds, CancellationToken token)
+    async Task Publish(Dictionary<string,string>? feeds, CancellationToken token)
     {
         const string discovery = "Host/New inventory";
         const string health = "Host/HLV Coordinator";
         var map = JsonSerializer.Deserialize<Dictionary<string,string>>(File.ReadAllText(Path.Combine(root, "push.json")))
             ?? throw new InvalidDataException();
+        // Never deliver an otherwise valid check to another monitor after a token rotation or swap.
         var invalid = map.GroupBy(pair => pair.Value)
             .Where(group => string.IsNullOrWhiteSpace(group.Key) || group.Count() != 1)
-            .SelectMany(group => group.Select(pair => pair.Key)).ToArray();
-        foreach (var key in invalid) map.Remove(key);
+            .SelectMany(group => group.Select(pair => pair.Key))
+            .Concat(map.Where(p => feeds != null && feeds.GetValueOrDefault(p.Key) != p.Value).Select(p => p.Key))
+            .Distinct().ToArray();
+        foreach (var key in invalid)
+        {
+            map.Remove(key);
+            sent.TryRemove(key, out _);
+        }
         try
         {
             var known = JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(root, "inventory.json")))
@@ -572,30 +579,35 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
             checks[discovery] = new(down.Length == 0, extra.Length == 0 ? "All checks mapped" :
                 (down.Length == 0 ? "New: " : "Failed: ") + string.Join(", ", (down.Length == 0 ? extra : down).Take(4)));
             if (invalid.Length != 0 || !map.ContainsKey(health) || !map.ContainsKey(discovery) ||
-                map.Keys.Except(known).Any() || (feeds != null && !feeds.SetEquals(map.Keys)))
-                checks[discovery] = checks[health] = new(false, "Kuma mapping drift");
+                map.Keys.Except(known).Any() || (feeds != null && feeds.Count != map.Count))
+            {
+                var affected = invalid.Concat(feeds?.Keys.Except(map.Keys) ?? Enumerable.Empty<string>())
+                    .Concat(map.Keys.Except(known)).Concat(new[] { health, discovery }.Where(k => !map.ContainsKey(k)))
+                    .Distinct().Order().Take(3);
+                checks[discovery] = checks[health] = new(false, "Kuma mapping drift: " + string.Join(", ", affected));
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             checks[discovery] = checks[health] = new(false, "Kuma inventory unavailable");
         }
         map.Remove(health, out var self);
-        int failures = 0;
+        var failures = new System.Collections.Concurrent.ConcurrentBag<string>();
         using var batch = CancellationTokenSource.CreateLinkedTokenSource(token);
         batch.CancelAfter(TimeSpan.FromSeconds(25));
         try
         {
             await Parallel.ForEachAsync(map, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = batch.Token }, async (item, ct) =>
             {
-                if (!await Push(item.Key, item.Value, ct)) Interlocked.Increment(ref failures);
+                if (!await Push(item.Key, item.Value, ct)) failures.Add(item.Key);
             });
-            if (failures != 0) checks[health] = new(false, failures + " unacknowledged pushes");
+            if (!failures.IsEmpty) checks[health] = new(false, failures.Count + " unacknowledged pushes: " + string.Join(", ", failures.Order().Take(3)));
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
             checks[health] = new(false, "Kuma batch deadline exceeded");
         }
-        // Reserve the last three seconds for our own result, after the other feeds acknowledge.
+        // Reserve the last five seconds for our own result, after the other feeds acknowledge.
         if (self != null && !await Push(health, self, token))
             checks[health] = new(false, "Coordinator push not acknowledged");
     }

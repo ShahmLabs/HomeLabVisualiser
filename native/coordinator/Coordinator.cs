@@ -764,6 +764,22 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             "photoprism-mariadb" or "local-sonarr" or "local-radarr" or "local-lidarr" or "local-prowlarr" or
             "qbittorrent" or "rustdesk-hbbs" or "rustdesk-hbbr";
 
+    static bool CodingReservation()
+    {
+        try
+        {
+            using var sample = JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(receipt)!, "gaming-pressure.json")));
+            var root = sample.RootElement;
+            long age = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - root.GetProperty("at").GetInt64();
+            return age is >= 0 and <= 150 && root.GetProperty("large").GetBoolean() &&
+                root.GetProperty("stage").GetString() == "Whisper paused";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            return false;
+        }
+    }
+
     async Task Containers(bool? large, bool gaming, bool? pause, CancellationToken token)
     {
         var rows = (await Docker(token, "ps", "-a", "--no-trunc", "--format",
@@ -808,7 +824,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         var worker = rows.FirstOrDefault(r => r[1] == "local-whispersubs-gpu-worker");
         bool held = false;
         if (worker != null && worker[2] == "exited" && worker[3].StartsWith("Exited (0)") &&
-            File.Exists(receipt) && (large == true || gaming))
+            File.Exists(receipt) && (large == true || gaming || CodingReservation()))
         {
             try
             {

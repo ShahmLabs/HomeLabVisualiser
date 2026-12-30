@@ -37,13 +37,15 @@ def coding_request():
     return True
 
 
-def large_loaded(residency):
-    return (residency['profile'] == 'large' and residency['state'] == 'loaded'
+def needs_coding_gpu(residency):
+    # AWAC retains the requested context only while it plans to restore after VRAM pressure.
+    return (residency.get('pressure_hold') is True and residency.get('context') in (65536, 131072)
+            or residency['profile'] == 'large' and residency['state'] == 'loaded'
             or residency.get('target') == 'large' and residency['state'] in ('loading', 'recovering'))
 
 
 def decide(previous, now, playing, ram, gpu, residency, receipt, preload=False):
-    if preload or large_loaded(residency):
+    if preload or needs_coding_gpu(residency):
         return 'Whisper paused' if receipt is not None else 'Pause whisper'
     # Keep the pressure fallback for a large profile if the desktop watcher is unavailable.
     gap = now - previous.get('at', 0)
@@ -114,7 +116,7 @@ def manage_reservation(adapter, owner, boundary, sample, resume):
             telemetry = adapter.controller('AWAC-Telemetry', 'telemetry')
             if latest['fenced'] or not latest['gateway']['admitting'] or telemetry.get('Training lease') != 'None recorded':
                 raise RuntimeError('Maintenance or training began during reservation')
-            large = large_loaded(telemetry['Native residency'])
+            large = needs_coding_gpu(telemetry['Native residency'])
             resume = not large and not coding_request() and (not adapter.gaming() or latest['gateway']['active'])
             if not resume:
                 if not boundary.paused():
@@ -167,7 +169,7 @@ def run(adapter):
         record = json.loads(RECEIPT.read_text(encoding='utf-8')) if RECEIPT.exists() else None
         requested = time.time()
         preload = coding_request()
-        large = large_loaded(telemetry) or preload
+        large = needs_coding_gpu(telemetry) or preload
         if not large and record is None and (current['gateway']['active'] or
                 (not playing and previous.get('stage', 'Normal') == 'Normal')):
             return

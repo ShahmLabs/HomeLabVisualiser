@@ -12,6 +12,7 @@ class ReservationTests(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         state = Path(directory.name)
+        self.enterContext(patch.object(policy, 'coding_request', return_value=False))
         self.enterContext(patch.multiple(policy, STATE=state, SAMPLE=state/'sample', RECEIPT=state/'receipt'))
         self.adapter = a = MagicMock()
         a.API().CreateFileW.return_value = 1
@@ -165,6 +166,25 @@ class ReservationTests(unittest.TestCase):
         self.assertEqual(self.adapter.publish.call_args.args[1], 'Whisper already stopped')
         self.assertFalse(policy.RECEIPT.exists())
         self.adapter.docker.assert_not_called()
+
+    def test_vram_restore_reserves_gpu_only_for_a_pending_context(self):
+        policy.RECEIPT.unlink()
+        state = self.running_worker()
+        def docker(action, *args):
+            if action == 'exec':
+                return '[{"active":0}]'
+            state.update(Running=False, Status='exited')
+        self.adapter.docker.side_effect = docker
+        db = self.boundary.tx.return_value.__enter__.return_value
+        db.execute.return_value.fetchone.return_value = (0,)
+        residency = self.lease['Native residency']
+        residency.update(profile='normal', state='unloaded', target='normal', pressure_hold=True)
+        policy.run(self.adapter)
+        self.adapter.docker.assert_not_called()
+        residency['context'] = 131072
+        policy.run(self.adapter)
+        self.adapter.docker.assert_called_with('stop', '--timeout', '25', 'owner')
+        self.assertTrue(policy.RECEIPT.exists())
 
     def test_manual_pause_is_left_alone(self):
         self.running_worker().update(Paused=True, Status='paused')

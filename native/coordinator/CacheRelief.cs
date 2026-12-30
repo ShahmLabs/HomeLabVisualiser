@@ -18,6 +18,19 @@ static class CacheRelief
     {
         using var user = WindowsIdentity.GetCurrent();
         if (new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator)) return 2;
+        if (mode == "--docker-cache")
+        {
+            var script = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                @"HomelabVisualizer\DockerCache-D1EC1F4AD8D0.ps1");
+            if (!File.Exists(script)) return 3;
+            var machines = Process.GetProcessesByName("vmmemWSL");
+            try
+            {
+                if (!machines.Any(vm => vm.WorkingSet64 >= (6L << 30))) return 0;
+            }
+            finally { foreach (var vm in machines) vm.Dispose(); }
+            return Launch(script, "-Run");
+        }
         var worker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             @"AWAC\MemoryPressure\Invoke-AwacMemoryRelief.ps1");
         if (!File.Exists(worker)) return 3;
@@ -25,13 +38,17 @@ static class CacheRelief
         if (!GlobalMemoryStatusEx(ref memory)) return 4;
         // The existing worker measures pressure again and owns disk, cooldown and idle-cache safeguards.
         if (mode != "--cache-check" && memory.Available >= (5UL << 30)) return 0;
+        return Launch(worker, mode == "--cache-demand" ? "-OnDemand" : mode == "--cache-check" ? "-Inspect" : null);
+    }
+
+    static int Launch(string worker, string? argument)
+    {
         var start = new ProcessStartInfo(@"C:\Program Files\PowerShell\7\pwsh.exe")
         {
             UseShellExecute = false, CreateNoWindow = true,
             ArgumentList = { "-NoLogo", "-NoProfile", "-NonInteractive", "-File", worker }
         };
-        if (mode == "--cache-demand") start.ArgumentList.Add("-OnDemand");
-        if (mode == "--cache-check") start.ArgumentList.Add("-Inspect");
+        if (argument != null) start.ArgumentList.Add(argument);
         using var process = Process.Start(start)!;
         process.WaitForExit();
         return process.ExitCode;

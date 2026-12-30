@@ -1,4 +1,4 @@
-if (args is ["--cache" or "--cache-demand" or "--cache-check"])
+if (args is ["--cache" or "--cache-demand" or "--cache-check" or "--docker-cache"])
 {
     Environment.ExitCode = CacheRelief.Run(args[0]);
     return;

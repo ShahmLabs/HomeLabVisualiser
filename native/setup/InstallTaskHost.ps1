@@ -60,7 +60,14 @@ if ((Get-FileHash -LiteralPath $worker).Hash -cne '639AA4CBDB72E9B5C3AE180FB73F4
 }
 $demandArgs = '-I -S -B -c "import subprocess as s,sys;sys.exit(s.call(sys.argv[1:],creationflags=s.CREATE_NO_WINDOW))" ' +
     '"C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -NonInteractive -WindowStyle Hidden -File "' + $worker + '" -OnDemand'
+$dockerWorker = Join-Path $env:LOCALAPPDATA 'HomelabVisualizer\DockerCache-D1EC1F4AD8D0.ps1'
+if ((Get-FileHash -LiteralPath $dockerWorker).Hash -cne 'D1EC1F4AD8D02BC79C5518F7C077D4394751C60716BC43843AF174847EADBB3B') {
+    throw 'The Docker cache worker changed since staging.'
+}
+$dockerArgs = '-I -S -B -c "import sys,subprocess as s;sys.exit(s.call(sys.argv[1:],creationflags=s.CREATE_NO_WINDOW))" ' +
+    '"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -NoProfile -NonInteractive -File "' + $dockerWorker + '" -Run'
 $jobs = @(
+    @{Name='RefreshDockerCache';Path='\HomeLab\Applications\HomeLabVisualiser\';Mode='--docker-cache';Old='C:\Program Files\Python313\pythonw.exe';Args=$dockerArgs}
     @{Name='ReleaseCacheMemory';Path=$cachePath;Mode='--cache';Old='C:\Windows\System32\wscript.exe';Args='//B //NoLogo "C:\Program Files\HomeLab\AWAC\Controller\Run-AwacMemoryReliefHidden.vbs" cache'}
     @{Name='ReleaseCacheMemoryOnDemand';Path=$cachePath;Mode='--cache-demand';Old='C:\Program Files\Python313\pythonw.exe';Args=$demandArgs}
     @{Name='CheckTrayStartup';Path='\HomeLab\System\Startup\';Mode='tray';Old='C:\Program Files\PowerShell\7\pwsh.exe';Args='-NoProfile -NonInteractive -WindowStyle Hidden -File "D:\Projects\Assistant\tray-startup.ps1"'}
@@ -74,7 +81,7 @@ $pending = foreach ($job in $jobs) {
     $level = if ($job.Mode -eq 'compact') { 'Highest' } else { 'Limited' }
     if ($task.Actions.Count -ne 1 -or $task.Principal.RunLevel -ne $level -or $task.Principal.LogonType -ne 'Interactive' -or
         $task.Principal.UserId -ine [Environment]::UserName) { throw "Unexpected account or actions for $($job.Name)." }
-    $job.Exe = if ($job.Name -eq 'MonitorSession' -or $job.Path -eq $cachePath) { $owner } else { $launcher }
+    $job.Exe = if ($job.Mode.StartsWith('--')) { $owner } else { $launcher }
     if ($job.Name -eq 'MonitorSession' -and (!$task.Settings.Enabled -or $task.Triggers.Count -ne 1 -or
         $task.Triggers[0].CimClass.CimClassName -ne 'MSFT_TaskLogonTrigger' -or $task.Settings.ExecutionTimeLimit -ne 'PT0S' -or
         $task.Settings.MultipleInstances -ne 'IgnoreNew' -or $task.Settings.RestartCount -lt 1)) { throw 'Unexpected session startup policy.' }

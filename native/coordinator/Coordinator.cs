@@ -72,11 +72,16 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
                 Observe("Windows services", WindowsServices);
                 apiReady = await NotificationReady(8718, token);
                 bridgeReady = await NotificationReady(8719, token);
+                checks["Host/HLV Coordinator"] = new(true, "Inventory and probe retries checked");
+                try { await ReadProbeFailures(token); }
+                catch (Exception ex) {
+                    retryProbes.Clear();
+                    checks["Host/HLV Coordinator"] = new(false, "Probe check failed: " + ex.GetType().Name);
+                }
                 Observe("Windows tasks", Tasks);
                 Observe("Host processes", Hosts);
                 try { await Containers(large, gaming, PauseRequest(large, busy), token); }
                 catch (Exception ex) { checks["Host/Docker inventory"] = new(false, ex.GetType().Name); }
-                checks["Host/HLV Coordinator"] = new(true, "Inventory checked");
                 if (preview) checks["Host/New inventory"] = new(true, "Preview");
                 else
                 {
@@ -182,6 +187,38 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
         return DateTime.Now - last > period + period + TimeSpan.FromSeconds(90);
     }
 
+    readonly HashSet<string> retryProbes = new();
+
+    void SelectProbes(HashSet<int> failed, JsonElement collectors)
+    {
+        // Only rerun the health publishers. Never replay the jobs they report on.
+        if (failed.Contains(118)) retryProbes.Add(@"\HomeLab\Applications\Assistant\CheckHealth");
+        if (failed.Contains(86)) retryProbes.Add(@"\HomeLab\AI\Ollama\VerifyInferenceReadiness");
+        if (collectors.EnumerateArray().Any(row => failed.Contains(row.GetProperty("monitor_id").GetInt32())))
+            retryProbes.Add(@"\HomeLab\Monitoring\Kuma\CollectHealth");
+    }
+
+    async Task ReadProbeFailures(CancellationToken token)
+    {
+        retryProbes.Clear();
+        const string query = "SELECT m.id FROM monitor m WHERE m.active=1 AND m.type='push' " +
+            "AND (SELECT status FROM heartbeat WHERE monitor_id=m.id ORDER BY time DESC,id DESC LIMIT 1) IN (0,2)";
+        var rows = await Docker(token, "exec", "local-uptime-kuma", "sqlite3", "-readonly", "/app/data/kuma.db", query);
+        var failed = rows.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToHashSet();
+        if (failed.Count == 0) return;
+        using var config = JsonDocument.Parse(File.ReadAllBytes(@"D:\Docker\Maintenance\Kuma-Collectors\monitors.json"));
+        SelectProbes(failed, config.RootElement.GetProperty("monitors"));
+    }
+
+    void RetryProbe(string key, DateTime last, Action run)
+    {
+        if (once || DateTime.Now - last < TimeSpan.FromMinutes(1) || cooldown.GetValueOrDefault(key) > DateTime.UtcNow ||
+            File.Exists(Path.Combine(root, "maintenance.flag"))) return;
+        cooldown[key] = DateTime.UtcNow.AddMinutes(2);
+        try { run(); }
+        catch (Exception ex) { checks[key] = new(false, "Probe retry failed: " + ex.GetType().Name); }
+    }
+
     void Tasks()
     {
         dynamic scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true)!)!;
@@ -216,6 +253,8 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
                     bool ok = running || state == 2 || (!resident && state == 3 && result is 0 or 267011);
                     checks[key] = new(ok, running ? "Running" : state == 2 ? "Queued" : result == 267011 ? "Never run" : "Last exit " + result);
                     if (ok && state == 3 && Overdue(task)) checks[key] = new(false, "Missed at least two scheduled runs");
+                    if (state == 3 && retryProbes.Contains(path))
+                        RetryProbe(key, (DateTime)task.LastRunTime, () => task.Run(null));
                     if (resident && state == 3) Recover(key, false, () => task.Run(null));
                     else misses.Remove(key);
                 }

@@ -7,7 +7,7 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
 {
     record Check(bool Up, string Detail);
     readonly Dictionary<string, Check> checks = new();
-    readonly System.Collections.Concurrent.ConcurrentDictionary<string,(bool Up, DateTime Sent)> sent = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string,(bool Up, string Detail, DateTime Sent)> sent = new();
     readonly Dictionary<string, int> misses = new();
     readonly Dictionary<string, DateTime> cooldown = new();
     readonly HttpClient http = new(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
@@ -87,7 +87,7 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
                 else
                 {
                     using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    budget.CancelAfter(TimeSpan.FromSeconds(15));
+                    budget.CancelAfter(TimeSpan.FromSeconds(30));
                     try { await Publish(feeds, budget.Token); }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested)
                     {
@@ -250,6 +250,64 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
         finally { Marshal.ReleaseComObject(scheduler); }
     }
 
+    static string FailureDetail(string path, int code, DateTime started)
+    {
+        string name = Path.GetFileName(path);
+        string reason = (uint)code switch
+        {
+            0x80070002 => "Executable or script missing",
+            0x80070005 => "Access denied",
+            0x8007010B => "Invalid working directory",
+            0x8007052E => "Task account sign-in failed",
+            0xC000013A => "Process interrupted",
+            0x41306 => "Task terminated",
+            0xC0000005 => "Process access violation",
+            _ => "Check Task Scheduler history for " + path
+        };
+        try
+        {
+            // Only publish known diagnostics. Raw logs can contain URLs or tokens.
+            if (name == "CoordinateAutomaticUpdates")
+            {
+                var reports = new DirectoryInfo(@"D:\Docker\Maintenance\WUD-Custom-Updates\V19-Automatic\Reports");
+                var report = reports.EnumerateFiles("WUD-V19-Automatic-*.json")
+                    .Where(f => f.LastWriteTime >= started && f.Length <= 1048576)
+                    .OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+                if (report != null)
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(report.FullName));
+                    var data = doc.RootElement;
+                    if (data.TryGetProperty("StartedUtc", out var stamp) && stamp.TryGetDateTimeOffset(out var run)
+                        && Math.Abs((run.LocalDateTime - started).TotalSeconds) < 60)
+                    {
+                        var error = data.TryGetProperty("Error", out var field) ? field.GetString() ?? "" : "";
+                        string[] known = { "Media dispatcher stopped at ", "Maintenance tasks active: ",
+                            "Upcoming maintenance: ", "Package fingerprint drift: ", "Protected production source changed: " };
+                        reason = known.Any(error.StartsWith) && System.Text.RegularExpressions.Regex.IsMatch(error, @"^[A-Za-z0-9 .,():_-]{1,130}$")
+                            ? error : "Update checks failed";
+                        reason += " · " + report.Name;
+                    }
+                }
+            }
+            if (name == "MaintainWhisperSubsMonitoring")
+            {
+                var file = new FileInfo(@"C:\ProgramData\HomeLab\AWAC\whispersubs-monitor-v15\sync.log");
+                if (file.Exists && file.LastWriteTime >= started && file.Length < 1048576)
+                {
+                    var line = File.ReadLines(file.FullName).LastOrDefault() ?? "";
+                    if (line.Contains("Command failed: docker.exe")) reason = "Kuma check via Docker failed. See whispersubs-monitor-v15/sync.log";
+                    else if (line.Contains("WinError 231")) reason = "AWAC command pipe busy. Check model transition and whispersubs-monitor-v15/sync.log";
+                    else if (line.Contains("maintenance mismatch retained")) reason = "AWAC busy. WhisperSubs maintenance differs from its gate. Retry after model transition";
+                    else if (line.Contains("Maintenance writer busy")) reason = "Another operation is changing maintenance. Check the next scheduled run";
+                    else if (line.Contains("Uncertain workload state")) reason = "AI state uncertain. Existing WhisperSubs maintenance retained";
+                    else if (line.Contains("scope drift")) reason = "WhisperSubs maintenance scope changed. Check monitors 110 and 111";
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException or FormatException) { }
+        return $"{name} failed at {started:yyyy-MM-dd HH:mm:ss} · exit {code} (0x{code:X8}) · {reason}";
+    }
+
     void Visit(dynamic folder)
     {
         try
@@ -270,8 +328,9 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
                     }
                     bool resident = restartTasks.Contains(path);
                     bool running = state == 4;
-                    bool ok = running || state == 2 || (!resident && state == 3 && result is 0 or 267011);
-                    checks[key] = new(ok, running ? "Running" : state == 2 ? "Queued" : result == 267011 ? "Never run" : "Last exit " + result);
+                    bool shouldRun = resident || key == "Task/Applications/AWAC/StartController";
+                    bool ok = running || state == 2 || (!shouldRun && state == 3 && result is 0 or 267011);
+                    checks[key] = new(ok, running ? "Running" : state == 2 ? "Queued" : shouldRun && result == 0 ? Path.GetFileName(path) + " stopped unexpectedly after a clean exit" : result == 267011 ? "Never run" : result == 0 ? "Last exit 0" : FailureDetail(path, result, (DateTime)task.LastRunTime));
                     if (ok && state == 3 && Overdue(task)) checks[key] = new(false, "Missed at least two scheduled runs");
                     if (state == 3 && retryProbes.Contains(path))
                         RetryProbe(key, (DateTime)task.LastRunTime, () => task.Run(null));
@@ -357,12 +416,46 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
         catch (Exception) when (!token.IsCancellationRequested) { return false; }
     }
 
+    static bool Critical(string name) =>
+        name.StartsWith("nextcloud-aio-", StringComparison.Ordinal) ||
+        name.StartsWith("artex-", StringComparison.Ordinal) ||
+        name.StartsWith("databases-", StringComparison.Ordinal) ||
+        name.StartsWith("local-whispersubs-", StringComparison.Ordinal) ||
+        name is "local-uptime-kuma" or "wud" or "wud-test-discord-watcher" or "ollama" or "ollama-cpu" or
+            "awac-gateway" or "open-webui" or "local-pocketrisu" or "private-coredns" or "local-nginx-proxy-manager" or
+            // These services also have independent HTTP, TCP or collector probes.
+            "photoprism" or "seerr" or "local-audiobookshelf" or "kavita" or "local-interactsh" or
+            "photoprism-mariadb" or "local-sonarr" or "local-radarr" or "local-lidarr" or "local-prowlarr" or
+            "qbittorrent" or "rustdesk-hbbs" or "rustdesk-hbbr";
+
     async Task Containers(bool? large, bool gaming, bool? pause, CancellationToken token)
     {
         var rows = (await Docker(token, "ps", "-a", "--no-trunc", "--format",
             "{{.ID}}|{{.Names}}|{{.State}}|{{.Status}}|{{.Label \"hlv.pause-on-ai\"}}"))
             .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim().Split('|')).ToArray();
         if (rows.Length == 0 || rows.Any(r => r.Length != 5)) throw new InvalidDataException();
+        var options = Path.Combine(root, "pause-on-ai.txt");
+        var eligible = rows.Where(r => r[4] == "" && !Critical(r[1])).Select(r => r[1]).ToHashSet(StringComparer.Ordinal);
+        var selected = new HashSet<string>(StringComparer.Ordinal);
+        bool optionsReady = true;
+        try
+        {
+            if (File.Exists(options)) selected.UnionWith(File.ReadLines(options).Where(eligible.Contains));
+            if (!once)
+            {
+                var list = Path.Combine(root, "pause-candidates.txt");
+                var names = eligible.Order(StringComparer.Ordinal).ToArray();
+                if (!File.Exists(list) || !names.SequenceEqual(File.ReadLines(list)))
+                {
+                    File.WriteAllLines(list + ".new", names);
+                    File.Move(list + ".new", list, true);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            optionsReady = false;
+        }
         var file = Path.Combine(root, "paused.json");
         HashSet<string> owned = new();
         bool ledgerReady = true;
@@ -406,11 +499,13 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
             bool ours = state == "paused" && owned.Contains(id);
             string key = "Docker/" + name;
             checks[key] = new(healthy || idle || standby || ours, standby ? "AWAC hold: " + status : ours ? "HLV hold: " + status : idle ? "On demand: " + status : status);
-            if (once || !ledgerReady || row[4] != "true" || !pause.HasValue || File.Exists(Path.Combine(root, "maintenance.flag"))) continue;
+            bool optedIn = !Critical(name) && (row[4] == "true" || selected.Contains(name));
+            if (once || !ledgerReady || !optionsReady || File.Exists(Path.Combine(root, "maintenance.flag"))) continue;
+            if (!owned.Contains(id) && (!optedIn || pause != true)) continue;
             try
             {
                 if (state != "paused" && owned.Remove(id)) Save("paused.json", owned);
-                if (pause.Value && healthy && !owned.Contains(id) && !status.Contains("(health: starting)"))
+                if (pause == true && optedIn && healthy && !owned.Contains(id) && !status.Contains("(health: starting)"))
                 {
                     await Docker(token, "pause", id);
                     owned.Add(id);
@@ -422,7 +517,7 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
                         throw;
                     }
                 }
-                else if (!pause.Value && ours)
+                else if (ours && (!optedIn || pause == false))
                 {
                     await Docker(token, "unpause", id);
                     owned.Remove(id);
@@ -431,13 +526,14 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
             }
             catch (Exception ex) { checks[key] = new(false, "Mode change failed: " + ex.GetType().Name); }
         }
-        checks["Host/Docker inventory"] = new(ledgerReady, rows.Length + (ledgerReady ? " containers" : " containers, pause ownership unreadable"));
+        checks["Host/Docker inventory"] = new(ledgerReady && optionsReady, rows.Length + (!ledgerReady ? " containers, pause ownership unreadable" : !optionsReady ? " containers, AI preferences unreadable" : " containers"));
     }
 
     async Task<bool> Push(string key, string value, CancellationToken token)
     {
         var check = checks.GetValueOrDefault(key, new Check(false, "No longer in inventory"));
         if (check.Up && sent.TryGetValue(key, out var last) && last.Up &&
+            (!key.StartsWith("Task/", StringComparison.Ordinal) || last.Detail == check.Detail) &&
             DateTime.UtcNow - last.Sent < TimeSpan.FromMinutes(3)) return true;
         try
         {
@@ -446,7 +542,7 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
             using var reply = JsonDocument.Parse(await http.GetStringAsync(url, token));
             if (reply.RootElement.GetProperty("ok").GetBoolean())
             {
-                sent[key] = (check.Up, DateTime.UtcNow);
+                sent[key] = (check.Up, check.Detail, DateTime.UtcNow);
                 return true;
             }
         }
@@ -486,7 +582,7 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
         map.Remove(health, out var self);
         int failures = 0;
         using var batch = CancellationTokenSource.CreateLinkedTokenSource(token);
-        batch.CancelAfter(TimeSpan.FromSeconds(12));
+        batch.CancelAfter(TimeSpan.FromSeconds(25));
         try
         {
             await Parallel.ForEachAsync(map, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = batch.Token }, async (item, ct) =>

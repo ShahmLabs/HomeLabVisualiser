@@ -8,7 +8,8 @@ $monitor = Join-Path $dir 'HlvKumaMonitor.py'
 $payload = Join-Path $PSScriptRoot 'KumaSync.py'
 $controllerHash = 'E0F3D3E866316A54772D613713100ADE2BC729BF8ACC19313A268751116D681A'
 $previousMonitorHash = 'CE9311D89460BAED15BDB856E653EB8934D28789D6FD39C5C4C9BCD676197FFA'
-$monitorHash = 'D227B086B45B9B53C471F67694D1243A7965AAEBD4EFBB3257E8BE8E1B1CC3E5'
+$priorTimerHash = 'D227B086B45B9B53C471F67694D1243A7965AAEBD4EFBB3257E8BE8E1B1CC3E5'
+$monitorHash = '4A02EF69351F7B33D4C7D9DAD73C7126AE4C4EDE67BA1A7A45320C5D5BE0E845'
 
 function Get-RegularHash($file) {
     if ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint) { throw "Linked file: $file" }
@@ -30,7 +31,7 @@ if ($installed -cne $controllerHash -and
     ($installed -cne $previousMonitorHash -or (Get-RegularHash "$module.before-hlv") -cne $controllerHash)) {
     throw 'Unrecognized AWAC module or rollback copy'
 }
-if ([IO.File]::Exists($monitor) -and (Get-RegularHash $monitor) -cnotin $previousMonitorHash,$monitorHash) { throw 'Unexpected HLV monitor file' }
+if ([IO.File]::Exists($monitor) -and (Get-RegularHash $monitor) -cnotin $previousMonitorHash,$priorTimerHash,$monitorHash) { throw 'Unexpected HLV monitor file' }
 $path = '\HomeLab\Applications\AWAC\'
 $name = 'MaintainWhisperSubsMonitoring'
 $task = Get-ScheduledTask -TaskPath $path -TaskName $name
@@ -46,11 +47,12 @@ if ($Check) { return }
 # The controller imports the original module by exact hash. Only the timer runs HLV's copy.
 if (![IO.File]::Exists($monitor)) {
     [IO.File]::Copy($payload,$monitor,$false)
-} elseif ((Get-RegularHash $monitor) -ceq $previousMonitorHash) {
+} elseif ((Get-RegularHash $monitor) -cin $previousMonitorHash,$priorTimerHash) {
+    $prior = Get-RegularHash $monitor
     $temp = "$monitor.$([guid]::NewGuid()).new"
     try {
         [IO.File]::Copy($payload,$temp,$false)
-        if ((Get-RegularHash $temp) -cne $monitorHash -or (Get-RegularHash $monitor) -cne $previousMonitorHash) {
+        if ((Get-RegularHash $temp) -cne $monitorHash -or (Get-RegularHash $monitor) -cne $prior) {
             throw 'Monitor changed during upgrade'
         }
         [IO.File]::Replace($temp,$monitor,[NullString]::Value)

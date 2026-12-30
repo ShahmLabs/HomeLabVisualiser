@@ -104,14 +104,26 @@ def rebuild(path, checks, existing=None):
                 db.execute("""insert into monitor(name,type,user_id,active,parent,interval,retry_interval,timeout,
                            maxretries,push_token,description) values(?, 'push', ?,1,?,420,60,2,2,?,?)""",
                            (label.replace("/", " · "), owner, groups[group], token, "HLV Coordinator / " + key))
+            before_rules = db.total_changes
+            db.execute("""UPDATE monitor SET weight=90-10*CAST(substr(name,1,2) AS INTEGER)
+                WHERE type='group' AND parent IS NULL AND name GLOB '0[1-8] | *'
+                AND weight<>90-10*CAST(substr(name,1,2) AS INTEGER)""")
+            db.execute("""INSERT INTO monitor_notification (monitor_id, notification_id)
+                        SELECT m.id,n.id FROM monitor m JOIN notification n ON n.user_id=m.user_id
+                        WHERE m.type='group' AND n.active=1 AND n.name='Kuma Alerts'
+                        AND json_extract(n.config,'$.type')='webhook'
+                        AND json_extract(n.config,'$.webhookURL') LIKE 'http://host.docker.internal:8719/%'
+                        AND NOT EXISTS (SELECT 1 FROM monitor_notification r
+                            WHERE r.monitor_id=m.id AND r.notification_id=n.id)""")
             check(db)
             added = len(tokens) - len(existing or {})
             require(db.execute("select count(*) from monitor").fetchone()[0] == original + added + added_groups,
                     "Monitor count mismatch")
             print("Inventory", len(checks), "existing checks reused", len(covered), "new checks", added, "new groups", added_groups)
+            rules_changed = db.total_changes != before_rules
     finally:
         db.close()
-    return tokens
+    return tokens, rules_changed
 
 
 def start():
@@ -148,8 +160,8 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         sample = Path(temp) / "preview.db"
         copy_db(DB, sample)
-        planned = rebuild(sample, data["checks"], existing)
-        if planned == existing:
+        planned, rules_changed = rebuild(sample, data["checks"], existing)
+        if planned == existing and not rules_changed:
             print("No new monitors")
             return
     if not args.apply:
@@ -161,7 +173,7 @@ def main():
     changed = False
     try:
         copy_db(DB, backup)
-        tokens = rebuild(DB, data["checks"], existing)
+        tokens, _ = rebuild(DB, data["checks"], existing)
         changed = True
         new = PUSH.with_suffix(".new")
         new.write_text(json.dumps(tokens))
@@ -178,6 +190,7 @@ def main():
                 PUSH.unlink(missing_ok=True)
             else:
                 PUSH.write_text(json.dumps(existing))
+                inventory.write_text(json.dumps(previous))
         start()
         raise
 

@@ -16,7 +16,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
     static readonly string docker = @"C:\Program Files\Docker\Docker\resources\bin\docker.exe";
     static readonly string receipt = @"C:\ProgramData\HomeLab\AWAC\gaming-whispersubs-pause.json";
     static readonly string[] restartTasks = { @"\HomeLab\Applications\Assistant\StartRouter", @"\HomeLab\Applications\Assistant\StartGateway",
-        @"\HomeLab\AI\StartDocsMCPServer", @"\HomeLab\Docker\WUD\StartMobileHost", @"\HomeLab\Applications\AWAC\StartMobileHost" };
+        @"\HomeLab\AI\StartDocsMCPServer", @"\HomeLab\Services\Nextcloud\CompressUploads", @"\HomeLab\Docker\WUD\StartMobileHost", @"\HomeLab\Applications\AWAC\StartMobileHost" };
     bool once;
     bool previousIdle;
 
@@ -70,6 +70,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                 catch (Exception ex) { checks["Host/Assistant router"] = new(false, ex.GetType().Name); }
                 checks["Host/AWAC residency"] = new(large.HasValue, large == true ? "Large model" : large == false ? "Normal" : "Telemetry stale");
                 Observe("Windows services", WindowsServices);
+                docsReady = await DocsReady(token);
                 apiStatus = await NotificationStatus(8718, token);
                 bridgeStatus = await NotificationStatus(8719, token);
                 checks["Host/HLV Coordinator"] = new(true, "Inventory and probe retries checked");
@@ -161,6 +162,22 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             finally { Marshal.ReleaseComObject(wmi); }
         }
         finally { Marshal.ReleaseComObject(locator); }
+    }
+
+    bool docsReady;
+
+    async Task<bool> DocsReady(CancellationToken token)
+    {
+        try
+        {
+            // This POST-only endpoint rejects GET without starting an MCP session.
+            using var response = await http.GetAsync("http://127.0.0.1:6280/mcp", token);
+            if (response.StatusCode != System.Net.HttpStatusCode.MethodNotAllowed) return false;
+            using var reply = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
+            return reply.RootElement.GetProperty("jsonrpc").GetString() == "2.0" &&
+                reply.RootElement.GetProperty("error").GetProperty("code").GetInt32() == -32000;
+        }
+        catch (Exception) when (!token.IsCancellationRequested) { return false; }
     }
 
     string? apiStatus, bridgeStatus;
@@ -271,6 +288,57 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
 
     Dictionary<string,string>? taskHolds;
 
+    static Check AuditSample(string directory, DateTimeOffset now)
+    {
+        var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint };
+        // Keep the previous segment eligible while a new recorder writes its first sample.
+        var segment = new[] { "1d", "7d" }
+            .SelectMany(period => new DirectoryInfo(directory).EnumerateDirectories($"audit-{period}-????????-??????", options)
+                .OrderByDescending(d => d.Name).Take(2))
+            .SelectMany(d => d.EnumerateDirectories("writes-????????-??????", options))
+            .OrderByDescending(d => d.Name)
+            .FirstOrDefault(d => File.Exists(Path.Combine(d.FullName, "status.json")) || File.Exists(Path.Combine(d.FullName, "error.txt")));
+        if (segment == null) return new(false, "No SSD write samples in WuWaDiagnostics");
+        if (File.Exists(Path.Combine(segment.FullName, "error.txt"))) return new(false, $"Recorder failed. See {segment.Name}/error.txt");
+        var file = new FileInfo(Path.Combine(segment.FullName, "status.json"));
+        if (file.Length > 1048576 || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) return new(false, "Invalid recorder status file");
+        using var status = JsonDocument.Parse(File.ReadAllText(file.FullName));
+        var sample = status.RootElement;
+        var age = now - sample.GetProperty("last_sample").GetDateTimeOffset();
+        var overdue = now - sample.GetProperty("stop").GetDateTimeOffset();
+        if (sample.GetProperty("samples").GetInt32() < 1 || age.TotalSeconds < -30) return new(false, "Invalid SSD sample count or timestamp");
+        if (age.TotalMinutes > 3) return new(false, $"Last SSD sample {age.TotalMinutes:F0} min ago. Check the SSD audit task");
+        if (overdue.TotalMinutes > 3) return new(false, "SSD audit missed its daily handoff");
+        return sample.GetProperty("state").GetString() switch
+        {
+            "running" => new(true, $"Last SSD sample {age.TotalSeconds:F0}s ago"),
+            "finished" when overdue.TotalSeconds >= -30 => new(true, "SSD audit rolling over"),
+            _ => new(false, "SSD audit stopped before its deadline")
+        };
+    }
+
+    void StartupTask(dynamic folder, string taskName, string name)
+    {
+        string key = "Host/" + name;
+        try
+        {
+            dynamic task = folder.GetTask(taskName);
+            try
+            {
+                int state = task.State;
+                int result = task.LastTaskResult;
+                if (state == 1) checks[key] = new(false, taskName + " disabled");
+                else if (name == "SSD write audit")
+                    checks[key] = AuditSample(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WuWaDiagnostics"), DateTimeOffset.Now);
+                else
+                    checks[key] = state is 2 or 4 || (state == 3 && result == 0) ? new(true, "Startup succeeded or in progress")
+                        : new(false, FailureDetail(taskName, result, (DateTime)task.LastRunTime));
+            }
+            finally { Marshal.ReleaseComObject(task); }
+        }
+        catch (Exception ex) { checks[key] = new(false, taskName + " check failed: " + ex.GetType().Name); }
+    }
+
     void Tasks()
     {
         taskHolds = null;
@@ -279,6 +347,13 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         {
             scheduler.Connect();
             Visit(scheduler.GetFolder(@"\HomeLab"));
+            dynamic folder = scheduler.GetFolder(@"\");
+            try
+            {
+                StartupTask(folder, "Custom - SSD Audit - Daily", "SSD write audit");
+                StartupTask(folder, "Custom - Startup - Steam", "Steam startup");
+            }
+            finally { Marshal.ReleaseComObject(folder); }
         }
         finally { Marshal.ReleaseComObject(scheduler); }
     }
@@ -288,6 +363,8 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         string name = Path.GetFileName(path);
         string reason = (uint)code switch
         {
+            75 when name == "CompressUploads" => "Watcher exited unexpectedly. Check the single-instance lock and upload compression log",
+            1 when name == "CompressUploads" => "Nextcloud upload watcher failed. Check Upload-Compression/logs/events.log",
             0x80070002 => "Executable or script missing",
             0x80070005 => "Access denied",
             0x8007010B => "Invalid working directory",
@@ -404,6 +481,14 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                     {
                         bool api = key.EndsWith("RunServiceAPI");
                         CheckNotification(key, api ? 8718 : 8719, api ? apiStatus : bridgeStatus, api || apiStatus == "ok", state, () => task.Run(null));
+                        continue;
+                    }
+                    if (key == "Task/AI/StartDocsMCPServer")
+                    {
+                        bool occupied = !docsReady && IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(p => p.Port == 6280);
+                        checks[key] = new(docsReady && state == 4, docsReady ? state == 4 ? "Docs MCP responding" : "Docs MCP running outside its task" :
+                            occupied ? "Unexpected Docs MCP response on TCP 6280" : "Docs MCP missing on TCP 6280");
+                        Recover(key, docsReady || occupied || state != 3, () => task.Run(null));
                         continue;
                     }
                     bool resident = restartTasks.Contains(path);
@@ -660,7 +745,8 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             var extra = checks.Keys.Except(known).Order().ToArray();
             var down = extra.Where(k => !checks[k].Up).ToArray();
             checks[discovery] = new(down.Length == 0, extra.Length == 0 ? "All checks mapped" :
-                (down.Length == 0 ? "New: " : "Failed: ") + string.Join(", ", (down.Length == 0 ? extra : down).Take(4)));
+                down.Length == 0 ? "New: " + string.Join(", ", extra.Take(4)) :
+                $"Failed ({down.Length}): " + string.Join(", ", down.Take(3).Select(k => k + " · " + checks[k].Detail)));
             if (invalid.Length != 0 || !map.ContainsKey(health) || !map.ContainsKey(discovery) ||
                 map.Keys.Except(known).Any() || (feeds != null && feeds.Count != map.Count))
             {

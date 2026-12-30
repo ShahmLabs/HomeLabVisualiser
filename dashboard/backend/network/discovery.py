@@ -1907,6 +1907,9 @@ def gaming_relief(path, now):
         return None
     if not isinstance(sample, dict) or type(sample.get("at")) is not int or not 0 <= now - sample["at"] <= 360:
         return None
+    # AWAC also holds Whisper for a large resident model outside games.
+    if sample.get("gaming") is False and sample.get("large") is True and sample.get("stage") == "Whisper paused":
+        return None
     if sample.get("stage") in ("Observing", "Return to 4B", "Waiting for 4B", "Waiting for idle workloads",
                                "Waiting for idle Whisper", "Whisper paused", "Recovering"):
         return sample["stage"]
@@ -1928,7 +1931,7 @@ def awac(*args):
     if relief:
         status["pressureHold"] = True
         status["briefHold"] = status["briefHold"] or "Gaming"
-        status["workloads"].append("Gaming memory relief · " + relief)
+        status.setdefault("workloads", []).append("Gaming memory relief · " + relief)
     status["placementStable"] = stable
     if not stable and not status["briefHold"]:
         status["briefHold"] = "Placement"

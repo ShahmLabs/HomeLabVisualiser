@@ -288,11 +288,23 @@ class BriefTests(unittest.TestCase):
                 self.explain()
             self.assertEqual(sum(c.args[1] == "chat" for c in gateway.call_args_list), 3)
 
+    def test_model_hold_does_not_imply_gaming(self):
+        import discovery
+        sample = dict(at=1000, gaming=False, large=True, stage="Whisper paused")
+        with patch.object(discovery.Path, "read_text", return_value=json.dumps(sample)):
+            self.assertIsNone(discovery.gaming_relief(discovery.Path("sample"), 1001))
+        sample["gaming"] = True
+        with patch.object(discovery.Path, "read_text", return_value=json.dumps(sample)):
+            self.assertEqual(discovery.gaming_relief(discovery.Path("sample"), 1001), "Whisper paused")
+        status = dict(target="large", profile="large", residency="loaded", desired=True, briefHold=None, stable=True)
+        with patch.object(discovery, "run", return_value=json.dumps(status)), patch.object(discovery, "gaming_relief", return_value="Whisper paused"):
+            self.assertEqual(discovery.admission()["briefHold"], "Gaming")
+
     def test_admission_requires_idle_committed_profile(self):
         import discovery
         status = dict(target="rp",profile="rp",residency="loaded",desired=True,briefHold=None,stable=True)
         def check(**change):
-            with patch.object(discovery,"run",return_value=json.dumps(dict(status,**change))):
+            with patch.object(discovery,"run",return_value=json.dumps(dict(status,**change))), patch.object(discovery,"gaming_relief",return_value=None):
                 return discovery.admission()["availableForBrief"]
         self.assertTrue(check())
         self.assertTrue(check(profile="rp-intel"))

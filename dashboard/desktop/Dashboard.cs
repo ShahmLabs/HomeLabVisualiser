@@ -814,15 +814,46 @@ partial class Dashboard : Form {
             if(!(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException)) throw;
         }
     }
+    static void SaveAiPause(string dir, HashSet<string> before, HashSet<string> after) {
+        if(before.SetEquals(after)) return;
+        var file=Path.Combine(dir,"pause-on-ai.txt");
+        using(var guard=new FileStream(Path.Combine(dir,"pause-on-ai.lock"),FileMode.CreateNew,
+                FileAccess.Write,FileShare.None,4096,FileOptions.DeleteOnClose)) {
+            // Merge only the checkboxes changed here. LabMCP can edit the file while the dialog is open.
+            var current=new HashSet<string>(StringComparer.Ordinal);
+            try { current.UnionWith(File.ReadAllLines(file)); }
+            catch(FileNotFoundException) { }
+            var added=after.Except(before).ToArray();
+            if(added.Length>0) {
+                var status=Json.Parse(File.ReadAllText(Path.Combine(dir,"status.json")));
+                var checks=status.Map("checks");
+                var eligible=new HashSet<string>(File.ReadAllLines(Path.Combine(dir,"pause-candidates.txt")),StringComparer.Ordinal);
+                DateTimeOffset sample;
+                if(!DateTimeOffset.TryParse(status.Str("at"),CultureInfo.InvariantCulture,DateTimeStyles.None,out sample) ||
+                   sample>DateTimeOffset.UtcNow || (DateTimeOffset.UtcNow-sample).TotalSeconds>=180 ||
+                   !checks.Map("Host/Docker inventory").Yes("Up") ||
+                   added.Any(name=>!eligible.Contains(name) || !checks.ContainsKey("Docker/"+name)))
+                    throw new InvalidOperationException("Docker inventory changed or is unavailable. Reopen AI pause settings after the next coordinator check.");
+            }
+            current.ExceptWith(before.Except(after));
+            current.UnionWith(added);
+            var temp=file+"."+Guid.NewGuid().ToString("N")+".new";
+            try {
+                File.WriteAllLines(temp,current.OrderBy(n=>n,StringComparer.Ordinal).ToArray());
+                if(File.Exists(file)) File.Replace(temp,file,null);
+                else File.Move(temp,file);
+            } finally { if(File.Exists(temp)) File.Delete(temp); }
+        }
+    }
     void AiPauseSettings() {
         string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HomeLab","Coordinator");
         string list=Path.Combine(dir,"pause-candidates.txt"), file=Path.Combine(dir,"pause-on-ai.txt");
         try {
-            if(!File.Exists(list)) {
+            if(!File.Exists(list) && !File.Exists(file)) {
                 MessageBox.Show(this,"The coordinator has not published its container inventory yet.","AI resource settings");
                 return;
             }
-            string[] names=File.ReadAllLines(list);
+            string[] names=File.Exists(list)?File.ReadAllLines(list):new string[0];
             var enabled=new HashSet<string>(File.Exists(file)?File.ReadAllLines(file):new string[0],StringComparer.Ordinal);
             using(var sheet=new Form {Text="Pause during AI workloads",StartPosition=FormStartPosition.CenterParent,
                     ShowInTaskbar=false,BackColor=Surface,ForeColor=Ink,Font=Font,ClientSize=new Size(D(470),D(460)),
@@ -845,16 +876,13 @@ partial class Dashboard : Form {
                 sheet.CancelButton=cancel;
                 sheet.AcceptButton=save;
                 if(sheet.ShowDialog(this)!=DialogResult.OK) return;
-                var temp=file+"."+Guid.NewGuid().ToString("N")+".new";
-                try {
-                    File.WriteAllLines(temp,choices.CheckedItems.Cast<string>().ToArray());
-                    if(File.Exists(file)) File.Replace(temp,file,null);
-                    else File.Move(temp,file);
-                } finally { if(File.Exists(temp)) File.Delete(temp); }
+                SaveAiPause(dir,enabled,new HashSet<string>(choices.CheckedItems.Cast<string>(),StringComparer.Ordinal));
             }
+        } catch(InvalidOperationException ex) {
+            MessageBox.Show(this,ex.Message,"AI resource settings");
         } catch(Exception ex) {
-            if(!(ex is IOException || ex is UnauthorizedAccessException)) throw;
-            MessageBox.Show(this,"Could not read or save AI pause preferences in the coordinator folder.","AI resource settings");
+            if(!(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)) throw;
+            MessageBox.Show(this,"AI pause preferences could not be read or saved. Check the coordinator status and retry.","AI resource settings");
         }
     }
 

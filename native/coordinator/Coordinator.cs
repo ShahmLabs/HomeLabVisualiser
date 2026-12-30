@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 
-sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
+sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? display = null) : BackgroundService
 {
     record Check(bool Up, string Detail);
     readonly Dictionary<string, Check> checks = new();
@@ -100,7 +100,12 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
                 }
                 Save(preview ? "preview.json" : "status.json", new { at = DateTime.UtcNow, large, gaming, checks });
             }
-            catch (Exception ex) { Save("last-error.json", new { at = DateTime.UtcNow, error = ex.GetType().Name }); }
+            catch (Exception ex)
+            {
+                if (preview) throw;
+                try { Save("last-error.json", new { at = DateTime.UtcNow, error = ex.GetType().Name }); }
+                catch (Exception logError) when (logError is IOException or UnauthorizedAccessException) { }
+            }
             if (preview) return;
             await Task.Delay(TimeSpan.FromSeconds(45), token);
         } while (!token.IsCancellationRequested);
@@ -352,7 +357,10 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
         int failed = retired.Count(k => !checks[k].Up);
         checks["Host/HEVC retirement jobs"] = new(failed == 0, failed + " failed of " + retired.Length);
         foreach (var key in retired) checks.Remove(key);
-        foreach (var (name, port) in new[] { ("Monitor Remote", 28896), ("OpenCode", 28894), ("OpenClaw", 18789) })
+        var status = display?.Status;
+        checks["Host/Monitor Remote"] = new(ports.Contains(28896) && status is null or "Ready",
+            status == null ? "TCP 28896" : "Home Link display: " + status);
+        foreach (var (name, port) in new[] { ("OpenCode", 28894), ("OpenClaw", 18789) })
             checks["Host/" + name] = new(ports.Contains(port), "TCP " + port);
         foreach (string name in new[] { "HLV", "AWAC", "openskydive", "Watch-Prism", "jellyfin" })
         {

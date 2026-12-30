@@ -24,12 +24,26 @@ def load_adapter():
     return adapter
 
 
+def coding_request():
+    # The desktop holds this session-local event only while submitting a coding load.
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenEventW.restype = ctypes.c_void_p
+    handle = kernel.OpenEventW(0x100000, False, r'Local\HomeLab.AWAC.ReserveCodingGpu')
+    if not handle:
+        if ctypes.get_last_error() == 2:
+            return False
+        raise ctypes.WinError(ctypes.get_last_error())
+    kernel.CloseHandle(ctypes.c_void_p(handle))
+    return True
+
+
 def large_loaded(residency):
-    return residency['profile'] == 'large' and residency['state'] == 'loaded'
+    return (residency['profile'] == 'large' and residency['state'] == 'loaded'
+            or residency.get('target') == 'large' and residency['state'] in ('loading', 'recovering'))
 
 
-def decide(previous, now, playing, ram, gpu, residency, receipt):
-    if large_loaded(residency):
+def decide(previous, now, playing, ram, gpu, residency, receipt, preload=False):
+    if preload or large_loaded(residency):
         return 'Whisper paused' if receipt is not None else 'Pause whisper'
     # Keep the pressure fallback for a large profile if the desktop watcher is unavailable.
     gap = now - previous.get('at', 0)
@@ -101,7 +115,7 @@ def manage_reservation(adapter, owner, boundary, sample, resume):
             if latest['fenced'] or not latest['gateway']['admitting'] or telemetry.get('Training lease') != 'None recorded':
                 raise RuntimeError('Maintenance or training began during reservation')
             large = large_loaded(telemetry['Native residency'])
-            resume = not large and (not adapter.gaming() or latest['gateway']['active'])
+            resume = not large and not coding_request() and (not adapter.gaming() or latest['gateway']['active'])
             if not resume:
                 if not boundary.paused():
                     adapter.publish(sample, 'Draining whisper')
@@ -151,7 +165,9 @@ def run(adapter):
             return
         telemetry = data['Native residency']
         record = json.loads(RECEIPT.read_text(encoding='utf-8')) if RECEIPT.exists() else None
-        large = large_loaded(telemetry)
+        requested = time.time()
+        preload = coding_request()
+        large = large_loaded(telemetry) or preload
         if not large and record is None and (current['gateway']['active'] or
                 (not playing and previous.get('stage', 'Normal') == 'Normal')):
             return
@@ -159,7 +175,9 @@ def run(adapter):
         available = adapter.gpu_free()
         ram = adapter.free_ram()
         sample = dict(at=now, ramMiB=ram, gpuMiB=available, gaming=playing, large=large)
-        stage = decide(previous, now, playing, ram, available, telemetry, record)
+        if preload:
+            sample['preload'] = requested
+        stage = decide(previous, now, playing, ram, available, telemetry, record, preload)
         if record is not None:
             boundary = adapter.Boundary(STATE / 'whisper.db')
             manage_reservation(adapter, record['worker'], boundary, sample, stage == 'Resume whisper')
@@ -180,6 +198,9 @@ def run(adapter):
             return
         boundary = adapter.Boundary(STATE / 'whisper.db')
         current_worker = adapter.worker()
+        if preload and not owned_running(adapter, current_worker['Id']):
+            adapter.publish(sample, 'Whisper already stopped')
+            return
         if not current_worker['State']['Running'] or current_worker['State'].get('Health', {}).get('Status') != 'healthy':
             return
         if json.loads(adapter.docker('exec', 'local-uptime-kuma', 'sqlite3', '-readonly', '-json', '/app/data/kuma.db',

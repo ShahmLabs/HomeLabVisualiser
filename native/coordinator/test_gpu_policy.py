@@ -138,6 +138,34 @@ class ReservationTests(unittest.TestCase):
         self.boundary.restore.assert_not_called()
         self.assertTrue(policy.RECEIPT.exists())
 
+    def test_preload_drains_before_load_and_holds_through_startup(self):
+        self.lease['Native residency'].update(profile='normal', state='unloaded', target='normal')
+        state = self.running_worker()
+        self.adapter.docker.side_effect = lambda *args: state.update(Running=False, Status='exited')
+        with patch.object(policy, 'coding_request', return_value=True):
+            self.boundary.active.return_value = True
+            policy.run(self.adapter)
+            self.adapter.docker.assert_not_called()
+            self.boundary.active.return_value = False
+            policy.run(self.adapter)
+        self.adapter.docker.assert_called_once_with('stop','--timeout','25','owner')
+        sample, stage = self.adapter.publish.call_args.args
+        self.assertEqual(stage, 'Whisper paused')
+        self.assertGreater(sample['preload'], 0)
+        self.lease['Native residency'].update(state='loading', target='large')
+        policy.run(self.adapter)
+        self.boundary.restore.assert_not_called()
+        self.assertTrue(policy.RECEIPT.exists())
+
+    def test_preload_does_not_claim_a_manually_stopped_worker(self):
+        policy.RECEIPT.unlink()
+        self.lease['Native residency'].update(profile='normal', state='unloaded')
+        with patch.object(policy, 'coding_request', return_value=True):
+            policy.run(self.adapter)
+        self.assertEqual(self.adapter.publish.call_args.args[1], 'Whisper already stopped')
+        self.assertFalse(policy.RECEIPT.exists())
+        self.adapter.docker.assert_not_called()
+
     def test_manual_pause_is_left_alone(self):
         self.running_worker().update(Paused=True, Status='paused')
         with self.assertRaisesRegex(RuntimeError, 'not available'):

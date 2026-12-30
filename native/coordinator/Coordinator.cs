@@ -363,6 +363,8 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         string name = Path.GetFileName(path);
         string reason = (uint)code switch
         {
+            1 when name == "StartOpenRGB" => "OpenRGB controller blocked. Check %LOCALAPPDATA%/OpenRGB-Controller/Controller.log",
+            3 when name == "StartOpenRGB" => "An OpenRGB display controller already owns this session",
             75 when name == "CompressUploads" => "Watcher exited unexpectedly. Check the single-instance lock and upload compression log",
             1 when name == "CompressUploads" => "Nextcloud upload watcher failed. Check Upload-Compression/logs/events.log",
             0x80070002 => "Executable or script missing",
@@ -446,6 +448,19 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         return $"{name} failed at {started:yyyy-MM-dd HH:mm:ss} · exit {code} (0x{code:X8}) · {reason}";
     }
 
+    static Check LightingStatus(TimeSpan elapsed, int servers, System.Net.IPEndPoint[] listeners)
+    {
+        var sdk = listeners.Where(p => p.Port == 46742).ToArray();
+        if (servers > 1) return new(false, "Multiple OpenRGB processes. The controller blocks profile changes");
+        if (sdk.Any(p => !p.Address.Equals(System.Net.IPAddress.Loopback) && !p.Address.Equals(System.Net.IPAddress.IPv6Loopback)))
+            return new(false, "OpenRGB SDK must listen only on loopback. Check TCP 46742");
+        if (servers == 1 && sdk.Any(p => p.Address.Equals(System.Net.IPAddress.Loopback)))
+            return new(true, "Controller running. OpenRGB SDK listening on 127.0.0.1:46742");
+        if (elapsed < TimeSpan.FromMinutes(2)) return new(true, "Waiting for OpenRGB SDK startup");
+        return new(false, servers == 0 ? "OpenRGB absent. Check OpenRGB-Controller/Controller.log" :
+            "OpenRGB SDK missing on 127.0.0.1:46742. Check OpenRGB-Controller/Controller.log");
+    }
+
     void Visit(dynamic folder)
     {
         try
@@ -493,9 +508,20 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                     }
                     bool resident = restartTasks.Contains(path);
                     bool running = state == 4;
-                    bool shouldRun = resident || key == "Task/Applications/AWAC/StartController";
+                    bool shouldRun = resident || key is "Task/Applications/AWAC/StartController" or "Task/System/Hardware/StartOpenRGB";
                     bool ok = running || state == 2 || (!shouldRun && state == 3 && result is 0 or 267011);
                     checks[key] = new(ok, running ? "Running" : state == 2 ? "Queued" : shouldRun && result == 0 ? Path.GetFileName(path) + " stopped unexpectedly after a clean exit" : result == 267011 ? "Never run" : result == 0 ? "Last exit 0" : FailureDetail(path, result, (DateTime)task.LastRunTime));
+                    if (running && key == "Task/System/Hardware/StartOpenRGB")
+                    {
+                        try
+                        {
+                            var servers = Process.GetProcessesByName("OpenRGB");
+                            foreach (var server in servers) server.Dispose();
+                            checks[key] = LightingStatus(DateTime.Now - (DateTime)task.LastRunTime, servers.Length,
+                                IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners());
+                        }
+                        catch (Exception ex) { checks[key] = new(false, "OpenRGB status unavailable: " + ex.GetType().Name); }
+                    }
                     if (ok && state == 3 && Overdue(task)) checks[key] = new(false, "Missed at least two scheduled runs");
                     if (state == 3 && retryProbes.Contains(path))
                         RetryProbe(key, (DateTime)task.LastRunTime, () => task.Run(null));

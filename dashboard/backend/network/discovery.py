@@ -1648,7 +1648,7 @@ def graph(source, rows):
             uid = node("process", f"{proc['Name']} ({pid})", key, pid=pid,
                        created=proc["created"], workingSet=proc["workingSet"])
             if pid:
-                nodes[uid].update({k:proc[k] for k in ("handles","privateBytes","readBytes","writtenBytes","cpuTicks","gpu")
+                nodes[uid].update({k:proc[k] for k in ("workload","handles","privateBytes","readBytes","writtenBytes","cpuTicks","gpu")
                                    if proc.get(k) is not None})
             processes[pid] = uid
             edge(uid, "runs on", host)

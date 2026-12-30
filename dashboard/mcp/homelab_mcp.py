@@ -469,7 +469,7 @@ def inventory(snap):
             if live_sockets and n["kind"] in ("process","service"):
                 rows[uid].update(fields(n,"sockets processSockets"))
             if n["kind"]=="process" and status=="Current":
-                rows[uid].update(fields(n,"pid created handles workingSet privateBytes privateDelta cpuPercent readBps writeBps intervalSeconds gpu"))
+                rows[uid].update(fields(n,"pid workload created handles workingSet privateBytes privateDelta cpuPercent readBps writeBps intervalSeconds gpu"))
             if n["kind"]=="host" and status=="Current":
                 rows[uid].update(fields(n,"logicalCpus readyThreads busyProcesses queuedSamples gpuState cpuTempSource cpuPowerSource"))
                 if n.get("memoryCounters"):
@@ -663,7 +663,7 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
                 result[key] = [fields(rows[k],"id name pid created cpuPercent intervalSeconds gpu workingSet")
                                for k in resource[key] if k in rows]
             if node["kind"]=="host":
-                result["memoryLeaders"] = [fields(rows[k],"id name pid created workingSet privateBytes privateDelta intervalSeconds")
+                result["memoryLeaders"] = [fields(rows[k],"id name pid workload created workingSet privateBytes privateDelta intervalSeconds")
                                            for k in node.get("memoryLeaders",[]) if k in rows]
     if node["kind"]=="container":
         result["reliability"] = fields(snap.get("summaries",{}).get(uid,{}),"score reliability")

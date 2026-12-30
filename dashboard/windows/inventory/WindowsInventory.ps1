@@ -28,6 +28,27 @@ $ErrorActionPreference = 'Stop'
 $cache = if ($ReuseAnalysis) { [Console]::In.ReadToEnd() | ConvertFrom-Json -AsHashtable } else { @{} }
 $scriptCache = $cache.scripts ?? @{}
 
+function Get-WorkloadName($Process) {
+    if ($Process.Name -notmatch '^(pythonw?|node|wscript|powershell|pwsh|llama-server)\.exe$') { return }
+    # Only fixed labels leave the collector. Never include arguments in the snapshot.
+    switch -Regex ($Process.CommandLine) {
+        'Watch-OpenCode\.ps1|Start-OpenCodeWatchdog\.vbs' { return 'OpenCode watchdog' }
+        'StartDocsMcpServer\.pyw' { return 'Docs MCP launcher' }
+        'CompressNextcloudUploads\.ps1|upload-watch-hidden\.vbs' { return 'Nextcloud upload compression' }
+        'Start-ServiceAPI\.ps1|service_api\.py' { return 'Docker service API' }
+        'serviceapi_bridge\.py' { return 'Docker service bridge' }
+        'Invoke-HEVCUnattended\.ps1' { return 'HEVC coordinator' }
+        'Test-HEVCEncoding\.ps1' { return 'HEVC verification' }
+        'HomeLabVisualiser[\\/].*server\.py' { return 'HLV backend' }
+        'LabMCP[\\/].*server\.py' { return 'LabMCP' }
+        'AWAC[\\/].*bridge\.py' { return 'AWAC bridge' }
+        'Assistant[\\/].*router\.py' { return 'Assistant router' }
+        'Assistant[\\/].*gateway\.pyw' { return 'Assistant gateway' }
+        'openclaw\.mjs' { return 'OpenClaw' }
+        'openclaw[\\/].*worker\.js' { return 'OpenClaw worker' }
+    }
+}
+
 function Get-ScriptEvidence([string]$Path) {
     $full = [IO.Path]::GetFullPath($Path)
     if ($full -notmatch '^(D:\\(Docker\\(Automation|Maintenance|Compose)|Scripts)|C:\\Program Files\\AWAC)\\' -or
@@ -503,12 +524,14 @@ if ($os.LastBootUpTime -gt (Get-Date).AddDays(-1)) {
           delayed=$service.DelayedAutoStart; pid=$service.ProcessId; acceptsStop=$service.AcceptStop}
     })
     processTick = [Environment]::TickCount64
-    process = @(foreach ($process in Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,CreationDate,WorkingSetSize,PrivatePageCount,HandleCount,UserModeTime,KernelModeTime,ReadTransferCount,WriteTransferCount) {
+    process = @(foreach ($process in Get-CimInstance Win32_Process -Property Name,CommandLine,ProcessId,ParentProcessId,CreationDate,WorkingSetSize,PrivatePageCount,HandleCount,UserModeTime,KernelModeTime,ReadTransferCount,WriteTransferCount) {
         if (!$process.CreationDate) { continue }
         $created = $process.CreationDate.ToUniversalTime()
         $item = @{Name=$process.Name; pid=$process.ProcessId; parent=$process.ParentProcessId
           created=$created.ToString('o'); workingSet=$process.WorkingSetSize; privateBytes=$process.PrivatePageCount; handles=$process.HandleCount
           readBytes=$process.ReadTransferCount; writtenBytes=$process.WriteTransferCount}
+        $workload = Get-WorkloadName $process
+        if ($workload) { $item.workload = $workload }
         if ($null -ne $process.UserModeTime -and $null -ne $process.KernelModeTime) {
             $item.cpuTicks = $process.UserModeTime + $process.KernelModeTime
         }

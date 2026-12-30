@@ -2302,6 +2302,7 @@ partial class Dashboard : Form {
     };
     static string ComponentName(Obj node) {
         string name=node.Str("name").Trim();
+        if(node.Str("kind")=="process" && node.Str("workload")!="") return node.Str("workload")+" · "+name;
         if(node.Str("kind")=="service" && node.Str("display")!="") return DisplayName(node.Str("display"));
         if(node.Str("kind")=="monitor" || node.Str("kind")=="group") name=name.Replace(" | "," · ");
         if(node.Str("kind")=="task" || node.Str("kind")=="execution") {

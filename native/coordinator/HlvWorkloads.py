@@ -97,6 +97,39 @@ class ProductionTasks:
         return all(not row['enabled'] and row['state'] == 'Disabled' for row in self._batch(self.names).values())
 
 
+class MediaListener:
+    """Keep the worker endpoint independent of the model listener's lifetime."""
+
+    def __init__(self, create):
+        self.create = create
+        self.pipe = None
+        self.retry_at = 0
+
+    def ensure(self):
+        if self.pipe is not None:
+            if self.pipe.thread.is_alive():
+                return self.pipe.failure is None
+            print('HLV media listener stopped:', type(self.pipe.failure).__name__, flush=True)
+            self.close()
+        now = time.monotonic()
+        if now < self.retry_at:
+            return False
+        self.retry_at = now + 15
+        try:
+            self.pipe = self.create()
+            self.pipe.start()
+        except (OSError, RuntimeError) as exc:
+            self.close()
+            print('HLV media listener unavailable:', type(exc).__name__, flush=True)
+            return False
+        return True
+
+    def close(self):
+        if self.pipe is not None:
+            self.pipe.close()
+            self.pipe = None
+
+
 class MediaAdmission:
     """HLV owns media admission. The host supplies the pipe, AI and update interlocks."""
     groups = {'photoprism': 'photoprism', 'hevc': 'hevc', 'hevc-validation': 'hevc', 'nextcloud-hevc': 'hevc'}
@@ -138,13 +171,18 @@ class MediaAdmission:
             return {'released': True}
         if request.get('action') != 'worker-enter' or set(request) != {'action', 'producer'}:
             raise ValueError('Expected media worker entry or release')
-        with self.lock:
+        # A queued entry must not monopolize the worker pipe while recovery waits for releases.
+        if not self.lock.acquire(blocking=False):
+            return {'admitted': False}
+        try:
             if not self.ready() or self.reserved() or not self.permits(group):
                 return {'admitted': False}
             try:
                 return {'admitted': True, 'token': gate.enter(producer)}
             except PermissionError:
                 return {'admitted': False}
+        finally:
+            self.lock.release()
 
 
 class WorkloadPause:

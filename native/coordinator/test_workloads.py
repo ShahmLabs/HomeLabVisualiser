@@ -1,15 +1,52 @@
 import json
 import sqlite3
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from HlvWorkloads import (Coordination, MAINTENANCE_TASKS, MediaAdmission, ProductionTasks,
+from HlvWorkloads import (Coordination, MAINTENANCE_TASKS, MediaAdmission, MediaListener, ProductionTasks,
                           TRAINING_TASKS, WorkloadPause, held_tasks)
+
+
+class MediaListenerTests(unittest.TestCase):
+    def test_stopped_listener_rebinds_without_duplicating_a_live_pipe(self):
+        first, second = Mock(failure=None), Mock(failure=None)
+        create = Mock(side_effect=[first, second])
+        listener = MediaListener(create)
+        with patch('HlvWorkloads.time.monotonic', side_effect=[0, 2, 15]):
+            self.assertTrue(listener.ensure())
+            self.assertTrue(listener.ensure())
+            first.failure = OSError()
+            self.assertFalse(listener.ensure())
+            first.thread.is_alive.return_value = False
+            self.assertFalse(listener.ensure())
+            first.close.assert_called_once()
+            self.assertTrue(listener.ensure())
+            second.start.assert_called_once()
+        listener.close()
+        listener.close()
+        second.close.assert_called_once()
+        self.assertEqual(create.call_count, 2)
+
+    def test_bind_and_thread_failures_retry_without_leaking_handles(self):
+        broken, ready = Mock(), Mock()
+        broken.start.side_effect = RuntimeError()
+        create = Mock(side_effect=[OSError(), broken, ready])
+        listener = MediaListener(create)
+        with patch('HlvWorkloads.time.monotonic', side_effect=[1, 15, 16, 30, 31]):
+            self.assertFalse(listener.ensure())
+            self.assertFalse(listener.ensure())
+            self.assertFalse(listener.ensure())
+            broken.close.assert_called_once()
+            self.assertFalse(listener.ensure())
+            self.assertTrue(listener.ensure())
+            ready.start.assert_called_once()
+        listener.close()
 
 
 class MediaAdmissionTests(unittest.TestCase):
@@ -69,6 +106,20 @@ class MediaAdmissionTests(unittest.TestCase):
         self.reserved.return_value = False
         self.hevc.enter.side_effect = PermissionError('gate closed')
         self.assertFalse(self.enter('hevc'))
+
+    def test_busy_controller_defers_entry_without_blocking_release_on_the_same_pipe(self):
+        # The production pipe dispatches requests serially, including releases.
+        with ThreadPoolExecutor(max_workers=1) as pipe:
+            with self.lock:
+                entry = pipe.submit(self.enter, 'hevc')
+                leave = pipe.submit(self.policy.dispatch, 'operator',
+                                    dict(action='worker-leave', producer='photoprism', token=self.ticket))
+                self.assertEqual(leave.result(timeout=2), {'released': True})
+                self.assertFalse(entry.result())
+        self.hevc.enter.assert_not_called()
+        self.photo.leave.assert_called_once_with(self.ticket, 'photoprism')
+        self.ready.assert_not_called()
+        self.assertTrue(self.enter('hevc'))
 
     def test_release_needs_neither_journal_nor_admission_lock(self):
         self.db.close()

@@ -489,8 +489,16 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             if (controllerPulse.Attributes.HasFlag(FileAttributes.ReparsePoint)) return new(false, "Unexpected AWAC progress file link");
             var age = now - controllerPulse.LastWriteTimeUtc;
             if (age.TotalSeconds < -30) return new(false, "AWAC progress timestamp is in the future. Check system time");
-            return age.TotalSeconds < 180 ? new(true, "AWAC controller progress current") :
-                new(false, $"AWAC progress stalled for {age.TotalSeconds:F0}s. Check Controller/state/supervisor-r11-*.log");
+            if (age.TotalSeconds >= 180)
+                return new(false, $"AWAC progress stalled for {age.TotalSeconds:F0}s. Check Controller/state/supervisor-r11-*.log");
+            using var pulse = controllerPulse.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            pulse.Seek(-1, SeekOrigin.End);
+            return pulse.ReadByte() switch
+            {
+                '.' => new(true, "AWAC controller progress current"),
+                'M' => new(false, "HLV media listener unavailable. Retrying HEVC and PhotoPrism admission. Check Controller/state/supervisor-r11-*.log"),
+                _ => new(false, "Unrecognized AWAC progress signal")
+            };
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {

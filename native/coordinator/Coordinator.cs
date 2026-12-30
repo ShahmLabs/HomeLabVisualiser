@@ -70,13 +70,24 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
                 catch (Exception ex) { checks["Host/Assistant router"] = new(false, ex.GetType().Name); }
                 checks["Host/AWAC residency"] = new(large.HasValue, large == true ? "Large model" : large == false ? "Normal" : "Telemetry stale");
                 Observe("Windows services", WindowsServices);
+                apiReady = await NotificationReady(8718, token);
+                bridgeReady = await NotificationReady(8719, token);
                 Observe("Windows tasks", Tasks);
                 Observe("Host processes", Hosts);
                 try { await Containers(large, gaming, PauseRequest(large, busy), token); }
                 catch (Exception ex) { checks["Host/Docker inventory"] = new(false, ex.GetType().Name); }
                 checks["Host/HLV Coordinator"] = new(true, "Inventory checked");
                 if (preview) checks["Host/New inventory"] = new(true, "Preview");
-                else await Publish(token);
+                else
+                {
+                    using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    budget.CancelAfter(TimeSpan.FromSeconds(15));
+                    try { await Publish(budget.Token); }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                    {
+                        checks["Host/HLV Coordinator"] = new(false, "Kuma push deadline exceeded");
+                    }
+                }
                 Save(preview ? "preview.json" : "status.json", new { at = DateTime.UtcNow, large, gaming, checks });
             }
             catch (Exception ex) { Save("last-error.json", new { at = DateTime.UtcNow, error = ex.GetType().Name }); }
@@ -137,6 +148,40 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
         finally { Marshal.ReleaseComObject(locator); }
     }
 
+    bool apiReady, bridgeReady;
+
+    async Task<bool> NotificationReady(int port, CancellationToken token)
+    {
+        try
+        {
+            using var reply = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.1:{port}/healthz", token));
+            return reply.RootElement.GetProperty("status").GetString() == "ok";
+        }
+        catch (Exception) when (!token.IsCancellationRequested) { return false; }
+    }
+
+    void CheckNotification(string key, int port, bool ready, bool dependencyReady, int state, Action start)
+    {
+        // The scheduled launcher exits before its server. Never start a second copy on an occupied port.
+        bool occupied = !ready && IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(p => p.Port == port);
+        checks[key] = new(ready, ready ? "HTTP health OK" : occupied ? "Listener unhealthy" :
+            !dependencyReady ? "Waiting for notification API" : "Listener missing");
+        Recover(key, ready || occupied || !dependencyReady || state != 3, start);
+    }
+
+    static bool Overdue(dynamic task)
+    {
+        dynamic triggers = task.Definition.Triggers;
+        if (triggers.Count != 1) return false;
+        dynamic trigger = triggers.Item(1);
+        if (trigger.Type != 1 || string.IsNullOrEmpty((string?)trigger.Repetition.Interval)) return false;
+        var period = System.Xml.XmlConvert.ToTimeSpan((string)trigger.Repetition.Interval);
+        if (period <= TimeSpan.Zero || period > TimeSpan.FromHours(1)) return false;
+        DateTime last = task.LastRunTime;
+        if (DateTime.TryParse((string)trigger.StartBoundary, out DateTime start) && start > last) last = start;
+        return DateTime.Now - last > period + period + TimeSpan.FromSeconds(90);
+    }
+
     void Tasks()
     {
         dynamic scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true)!)!;
@@ -160,10 +205,17 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
                     int state = task.State, result = task.LastTaskResult;
                     if (state == 1) continue;
                     string key = "Task" + path.Replace('\\', '/').Substring(8);
+                    if (key is "Task/Monitoring/Notifications/RunServiceAPI" or "Task/Monitoring/Notifications/RunServiceBridge")
+                    {
+                        bool api = key.EndsWith("RunServiceAPI");
+                        CheckNotification(key, api ? 8718 : 8719, api ? apiReady : bridgeReady, api || apiReady, state, () => task.Run(null));
+                        continue;
+                    }
                     bool resident = restartTasks.Contains(path);
                     bool running = state == 4;
                     bool ok = running || state == 2 || (!resident && state == 3 && result is 0 or 267011);
                     checks[key] = new(ok, running ? "Running" : state == 2 ? "Queued" : result == 267011 ? "Never run" : "Last exit " + result);
+                    if (ok && state == 3 && Overdue(task)) checks[key] = new(false, "Missed at least two scheduled runs");
                     if (resident && state == 3) Recover(key, false, () => task.Run(null));
                     else misses.Remove(key);
                 }

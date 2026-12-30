@@ -1183,6 +1183,7 @@ def review_dns(request, *, tracking=False):
 
 VHDX_SCRIPT = discovery.VHDX_LOG.with_name("Maintain-Docker.ps1")
 VHDX_ORIGINAL = "dc49a1898824763d677995cb4fbf8c7221b0dc58fd657ee51e984bc0e707a03c"
+VHDX_CURRENT = "b0c110b71f5eba41bd5715ef15c48e7a31009515c255cfa64b66d8925656d828"
 VHDX_REPAIRED = "70cd58d53cc139933a308650703505fbf70c0e25c3b203c6c05394b80dc95187"
 
 
@@ -1192,7 +1193,7 @@ def cleanup_coordinator(nodes):
         return
     try:
         stamp = network.read_config(VHDX_SCRIPT)[1]
-        check["coordinator"] = {VHDX_ORIGINAL:"Original",VHDX_REPAIRED:"Repaired"}.get(stamp,"Changed")
+        check["coordinator"] = {VHDX_ORIGINAL:"Original",VHDX_REPAIRED:"Repaired",VHDX_CURRENT:"Current"}.get(stamp,"Changed")
     except (OSError,ValueError):
         check["coordinator"] = "Unavailable"
 

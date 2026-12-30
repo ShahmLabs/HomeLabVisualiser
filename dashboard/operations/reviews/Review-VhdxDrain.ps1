@@ -45,12 +45,17 @@ $body=[Text.Encoding]::UTF8.GetString($bytes)
 if($Review){
     $task=Get-ScheduledTask -TaskPath '\HomeLab\Docker\Maintenance\' -TaskName 'CompactVirtualDisk'
     $next=($task|Get-ScheduledTaskInfo).NextRunTime
+    $action=$task.Actions[0]
+    $hostPath='C:\Program Files\HomeLab\Maintenance\HLV.TaskHost.exe'
+    $namedHost=$action.Execute -ieq $hostPath -and $action.Arguments -ceq 'compact' -and
+        (Get-FileHash -LiteralPath $hostPath).Hash -ceq '6024F0CCA57DB7B0A599B1C17119D637EDB17E521DF046AFBBA231AA5629DA51'
+    $original=$action.Execute -ieq 'C:\Program Files\PowerShell\7\pwsh.exe' -and
+        $action.Arguments -ceq '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "D:\Docker\Maintenance\VHDX\Maintain-Docker.ps1"'
     if($task.State -ne 'Ready' -or !$task.Settings.Enabled -or !$next -or $next -le (Get-Date).AddMinutes(15) -or
         $task.Actions.Count -ne 1 -or $task.Principal.UserId -ne $env:USERNAME -or
         $task.Principal.RunLevel -ne 'Highest' -or $task.Principal.LogonType -ne 'Interactive' -or
         $task.Settings.ExecutionTimeLimit -ne 'PT2H' -or
-        $task.Actions[0].Execute -ne 'C:\Program Files\PowerShell\7\pwsh.exe' -or
-        $task.Actions[0].Arguments -cne '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "D:\Docker\Maintenance\VHDX\Maintain-Docker.ps1"'){
+        !($original -or $namedHost)){
         throw 'Unexpected, busy or imminent maintenance task.'
     }
     if($Restore){return (@{Next=$next.ToString('o')}|ConvertTo-Json -Compress)}

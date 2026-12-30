@@ -18,6 +18,28 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
     static readonly string[] restartTasks = { @"\HomeLab\Applications\Assistant\StartRouter", @"\HomeLab\Applications\Assistant\StartGateway",
         @"\HomeLab\AI\StartDocsMCPServer", @"\HomeLab\Docker\WUD\StartMobileHost", @"\HomeLab\Applications\AWAC\StartMobileHost" };
     bool once;
+    bool previousIdle;
+
+    static (bool Gaming, bool? Large, bool Busy) ReadWorkload(JsonElement data)
+    {
+        var status = data.GetProperty("status").GetString();
+        var speech = data.GetProperty("speech").GetString();
+        if (status is not ("up" or "busy") || speech is not ("up" or "busy"))
+            throw new InvalidDataException("Invalid router state");
+        var model = data.GetProperty("largeModel");
+        return (data.GetProperty("gaming").GetBoolean(),
+            model.ValueKind == JsonValueKind.Null ? null : model.GetBoolean(),
+            status == "busy" || speech == "busy");
+    }
+
+    bool? PauseRequest(bool? large, bool busy)
+    {
+        bool idle = large == false && !busy;
+        // Require two consecutive idle polls before releasing an owned pause.
+        bool? request = !large.HasValue || (idle && !previousIdle) ? null : !idle;
+        previousIdle = idle;
+        return request;
+    }
     protected override Task ExecuteAsync(CancellationToken token) => Run(false, token);
 
     static void Save(string name, object data)
@@ -38,22 +60,19 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
             {
                 checks.Clear();
                 bool? large = null;
-                bool gaming = false;
+                bool gaming = false, busy = false;
                 try
                 {
                     using var reply = JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:18791/health", token));
-                    var data = reply.RootElement;
-                    gaming = data.GetProperty("gaming").GetBoolean();
-                    if (data.TryGetProperty("largeModel", out var value) && value.ValueKind != JsonValueKind.Null)
-                        large = value.GetBoolean();
-                    checks["Host/Assistant router"] = new(true, data.GetProperty("status").GetString()!);
+                    (gaming, large, busy) = ReadWorkload(reply.RootElement);
+                    checks["Host/Assistant router"] = new(true, busy ? "busy" : "up");
                 }
                 catch (Exception ex) { checks["Host/Assistant router"] = new(false, ex.GetType().Name); }
                 checks["Host/AWAC residency"] = new(large.HasValue, large == true ? "Large model" : large == false ? "Normal" : "Telemetry stale");
                 Observe("Windows services", WindowsServices);
                 Observe("Windows tasks", Tasks);
                 Observe("Host processes", Hosts);
-                try { await Containers(large, gaming, token); }
+                try { await Containers(large, gaming, PauseRequest(large, busy), token); }
                 catch (Exception ex) { checks["Host/Docker inventory"] = new(false, ex.GetType().Name); }
                 checks["Host/HLV Coordinator"] = new(true, "Inventory checked");
                 if (preview) checks["Host/New inventory"] = new(true, "Preview");
@@ -227,14 +246,25 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
         catch (Exception) when (!token.IsCancellationRequested) { return false; }
     }
 
-    async Task Containers(bool? large, bool gaming, CancellationToken token)
+    async Task Containers(bool? large, bool gaming, bool? pause, CancellationToken token)
     {
         var rows = (await Docker(token, "ps", "-a", "--no-trunc", "--format",
             "{{.ID}}|{{.Names}}|{{.State}}|{{.Status}}|{{.Label \"hlv.pause-on-ai\"}}"))
             .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim().Split('|')).ToArray();
         if (rows.Length == 0 || rows.Any(r => r.Length != 5)) throw new InvalidDataException();
         var file = Path.Combine(root, "paused.json");
-        var owned = File.Exists(file) ? JsonSerializer.Deserialize<HashSet<string>>(File.ReadAllText(file))! : new();
+        HashSet<string> owned = new();
+        bool ledgerReady = true;
+        try
+        {
+            if (File.Exists(file))
+                owned = JsonSerializer.Deserialize<HashSet<string>>(File.ReadAllText(file)) ?? throw new JsonException();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // Keep monitoring the fleet without changing containers or overwriting ownership evidence.
+            ledgerReady = false;
+        }
         var worker = rows.FirstOrDefault(r => r[1] == "local-whispersubs-gpu-worker");
         bool held = false;
         if (worker != null && worker[2] == "exited" && worker[3].StartsWith("Exited (0)") &&
@@ -252,7 +282,7 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
                 held = false;
             }
         }
-        if (!once && owned.RemoveWhere(id => !rows.Any(row => row[0] == id)) != 0)
+        if (!once && ledgerReady && owned.RemoveWhere(id => !rows.Any(row => row[0] == id)) != 0)
             Save("paused.json", owned);
         foreach (var row in rows)
         {
@@ -264,12 +294,12 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
                 state == "running" && status.Contains("(unhealthy)") && await ExpectedProxyStandby(token));
             bool ours = state == "paused" && owned.Contains(id);
             string key = "Docker/" + name;
-            checks[key] = new(healthy || idle || standby || ours, standby ? "AWAC hold: " + status : idle ? "On demand: " + status : status);
-            if (once || row[4] != "true" || !large.HasValue || File.Exists(Path.Combine(root, "maintenance.flag"))) continue;
+            checks[key] = new(healthy || idle || standby || ours, standby ? "AWAC hold: " + status : ours ? "HLV hold: " + status : idle ? "On demand: " + status : status);
+            if (once || !ledgerReady || row[4] != "true" || !pause.HasValue || File.Exists(Path.Combine(root, "maintenance.flag"))) continue;
             try
             {
                 if (state != "paused" && owned.Remove(id)) Save("paused.json", owned);
-                if (large.Value && healthy && !owned.Contains(id) && !status.Contains("(health: starting)"))
+                if (pause.Value && healthy && !owned.Contains(id) && !status.Contains("(health: starting)"))
                 {
                     await Docker(token, "pause", id);
                     owned.Add(id);
@@ -281,7 +311,7 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
                         throw;
                     }
                 }
-                else if (!large.Value && ours)
+                else if (!pause.Value && ours)
                 {
                     await Docker(token, "unpause", id);
                     owned.Remove(id);
@@ -290,7 +320,7 @@ sealed class Coordinator(SessionRecovery? session = null) : BackgroundService
             }
             catch (Exception ex) { checks[key] = new(false, "Mode change failed: " + ex.GetType().Name); }
         }
-        checks["Host/Docker inventory"] = new(true, rows.Length + " containers");
+        checks["Host/Docker inventory"] = new(ledgerReady, rows.Length + (ledgerReady ? " containers" : " containers, pause ownership unreadable"));
     }
 
     async Task Publish(CancellationToken token)

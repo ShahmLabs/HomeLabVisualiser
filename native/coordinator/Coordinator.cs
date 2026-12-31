@@ -344,7 +344,16 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         if (file.Length > 1048576 || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) return new(false, "Invalid recorder status file");
         using var status = JsonDocument.Parse(File.ReadAllText(file.FullName));
         var sample = status.RootElement;
-        var age = now - sample.GetProperty("last_sample").GetDateTimeOffset();
+        if (!sample.TryGetProperty("last_sample", out var last))
+        {
+            // The recorder publishes its start before the first ten-second sample.
+            if (sample.GetProperty("samples").GetInt32() == 0 && sample.GetProperty("state").GetString() == "running" &&
+                sample.TryGetProperty("start", out var start) && start.TryGetDateTimeOffset(out var began) &&
+                (now - began).TotalSeconds is >= 0 and <= 30 && sample.GetProperty("stop").GetDateTimeOffset() > now)
+                return new(true, "SSD recorder starting. Waiting for first sample");
+            return new(false, "SSD recorder has no sample timestamp. Check the SSD audit task");
+        }
+        var age = now - last.GetDateTimeOffset();
         var overdue = now - sample.GetProperty("stop").GetDateTimeOffset();
         if (sample.GetProperty("samples").GetInt32() < 1 || age.TotalSeconds < -30) return new(false, "Invalid SSD sample count or timestamp");
         if (age.TotalMinutes > 3) return new(false, $"Last SSD sample {age.TotalMinutes:F0} min ago. Check the SSD audit task");

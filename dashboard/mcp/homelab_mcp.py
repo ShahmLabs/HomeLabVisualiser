@@ -51,7 +51,7 @@ mcp = FastMCP("Homelab Visualizer",log_level="ERROR",
 READ = ToolAnnotations(readOnlyHint=True,openWorldHint=False)
 LOCAL = ToolAnnotations(readOnlyHint=False,destructiveHint=False,openWorldHint=False)
 WRITE = ToolAnnotations(readOnlyHint=False,destructiveHint=True,openWorldHint=False)
-DESKTOP_CONFIRM = sys.argv[1:]==["--desktop-confirm"]
+DESKTOP_CONFIRM = sys.platform=="win32" or sys.argv[1:]==["--desktop-confirm"]
 
 
 def api(route, body=None):
@@ -923,7 +923,7 @@ def homelab_display() -> dict[str,Any]:
 @mcp.tool(annotations=LOCAL)
 async def homelab_set_display(ctx: Context, view_mode: DisplayMode | None=None,
                                switches: dict[str,StrictBool] | None=None) -> dict[str,Any]:
-    """Set HLV menu visibility and display checkboxes with one approval. Supply only changed keys from homelab_display. Does not grant privileges."""
+    """Set HLV menu visibility and display checkboxes. Supply only changed keys from homelab_display. Does not grant privileges."""
     switches = switches or {}
     if (not switches and view_mode is None) or switches.keys()-DISPLAY_SWITCHES.keys():
         raise ToolError("Choose a view mode or named switches from homelab_display.")
@@ -942,14 +942,12 @@ async def homelab_set_display(ctx: Context, view_mode: DisplayMode | None=None,
     updates = {k:v for k,v in updates.items() if v!=data.get(k,"Normal" if k=="viewMode" else False)}
     if not changes:
         return dict(applied=False,reason="Already set",**before)
-    if not await confirm(ctx,"Change these HLV display preferences?",changes):
-        return dict(applied=False,reason="Confirmation declined")
     try:
         flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_TEMPORARY
         with os.fdopen(os.open(ROOT/"display.lock",flags),"wb"):
             current = display_preferences()
             if any(current.get(k)!=data.get(k) for k in updates):
-                raise ToolError("Display preferences changed during approval. Review the current choices.")
+                raise ToolError("Display preferences changed concurrently. Review the current choices.")
             current.update(updates)
             temp = tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=ROOT,prefix="display-",suffix=".new",delete=False)
             try:
@@ -1631,7 +1629,7 @@ def homelab_profiles(query: str="", offset: int=0) -> dict[str,Any]:
 @mcp.tool(annotations=WRITE)
 async def homelab_save_profile(name: str, project: str, values: dict[str,str], ctx: Context,
                                parent: int | None=None) -> dict[str,Any]:
-    """Request operator confirmation to save a new local Compose profile. Explicitly choose a project or an empty string for shared. Inheritance never stages or deploys anything."""
+    """Save a new local Compose profile. Explicitly choose a project or an empty string for shared. Inheritance never stages or deploys anything."""
     name = name.strip()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}",name) or (project and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}",project)):
         raise ToolError("Use a short profile name and a Compose project name.")
@@ -1646,8 +1644,6 @@ async def homelab_save_profile(name: str, project: str, values: dict[str,str], c
         raise ToolError("Choose a shared base or a base in the same project.")
     draft = dict(name=name,project=project,values=values,parent=parent)
     expected = dict(draft,effective={**(base["effective"] if base else {}),**values})
-    if not await confirm(ctx,"Save this local profile? No services will change.",expected):
-        return {"saved":False}
     saved = api("profiles",draft)["profiles"]
     for profile in saved:
         if all(profile.get(k)==v for k,v in expected.items()):
@@ -2280,53 +2276,35 @@ class Approval(BaseModel):
 
 def desktop_confirm(message, details):
     import ctypes
-    import tkinter as tk
-    from tkinter import ttk
 
-    window = tk.Tk()
-    approved = None
     try:
-        window.title("HLV · Confirm change")
-        window.configure(bg="#202124",padx=18,pady=16)
-        window.attributes("-topmost",True)
-        window.update_idletasks()
-        hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd,20,ctypes.byref(ctypes.c_int(1)),4)
-        tk.Label(window,text=message,font=("Segoe UI",12,"bold"),bg="#202124",
-                 fg="#f2f3f5",wraplength=640,justify="left").pack(anchor="w")
-        body = tk.Frame(window,bg="#151618")
-        body.pack(fill="both",expand=True,pady=14)
-        style = ttk.Style(window)
-        style.theme_use("clam")
-        style.configure("Vertical.TScrollbar",background="#52545b",troughcolor="#151618",
-                        arrowcolor="#e2e3e6",bordercolor="#151618")
-        scroll = ttk.Scrollbar(body)
-        scroll.pack(side="right",fill="y")
-        plan = tk.Text(body,width=80,height=20,wrap="word",font=("Consolas",10),
-                       bg="#151618",fg="#e2e3e6",bd=0,padx=12,pady=10,yscrollcommand=scroll.set)
-        scroll.configure(command=plan.yview)
-        plan.insert("1.0",json.dumps(details,ensure_ascii=True,indent=2))
-        plan.configure(state="disabled")
-        plan.pack(fill="both",expand=True)
-
-        def decide(value):
-            nonlocal approved
-            approved = value
-            window.quit()
-
-        for label,value,color in (("Approve",True,"#24674f"),("Reject",False,"#464952")):
-            tk.Button(window,text=label,command=lambda v=value: decide(v),width=11,relief="flat",pady=5,
-                      bg=color,fg="white",activebackground="#555e71",activeforeground="white",
-                      font=("Segoe UI",10)).pack(side="right",padx=4)
-        window.protocol("WM_DELETE_WINDOW",window.quit)
-        window.bind("<Escape>",lambda _: window.quit())
-        window.after(120000,window.quit)
-        window.mainloop()
-        if approved is None:
-            raise ToolError("Confirmation closed or timed out. No change was sent.")
-        return approved
-    finally:
-        window.destroy()
+        prompt = ctypes.WinDLL("user32", use_last_error=True).MessageBoxTimeoutW
+        prompt.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p,
+                           ctypes.c_uint, ctypes.c_ushort, ctypes.c_uint]
+        prompt.restype = ctypes.c_int
+        body = json.dumps(details, ensure_ascii=True, indent=2)
+        if body.count("\n") >= 16:
+            body = json.dumps(details, ensure_ascii=True)
+        rows = [line[i:i+80] for line in body.splitlines() for i in range(0,len(line),80)]
+        pages = ["\n".join(rows[i:i+16]) for i in range(0,len(rows),16)]
+        deadline = time.monotonic() + 120
+        for index, page in enumerate(pages, 1):
+            final = index == len(pages)
+            title = "HLV · Confirm change"
+            if len(pages) > 1:
+                title += f" ({index}/{len(pages)})"
+            question = message if final else "Review change details. OK shows the next page."
+            # Foreground, topmost, warning, default No or Cancel. Only the last page can approve.
+            flags = 0x10000 | 0x40000 | 0x30 | 0x100 | (4 if final else 1)
+            remaining = int((deadline - time.monotonic()) * 1000)
+            if remaining <= 0:
+                return False
+            result = prompt(None, question+"\n\n"+page, title, flags, 0, remaining)
+            if result != (6 if final else 1):
+                return False
+        return bool(pages) and time.monotonic() < deadline
+    except (AttributeError, OSError):
+        raise ToolError("Windows confirmation unavailable. No change was sent.") from None
 
 
 async def confirm(ctx, message, details):

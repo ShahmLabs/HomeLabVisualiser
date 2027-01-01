@@ -618,7 +618,7 @@ def sync_operator_check(runs):
         native = launcher=="cfe98800deb41767d1b5c34d75e55202c39f908321acd69fedc2c8a39ceab799"
         hlv = launcher in ("fc9a92221b80f16bec4548ed24047c2843ea7affb247ea141fbdda3580c12b7f",
                            "54d42898ec56c300c96597c584fc2bd61919cef863974c5487da51d36d30abc7",
-                           "1e4afb82f0be7f24c19fe634f582b1c7d9542a46e031736b0f5e339458dfb52a")
+                           "7f4ad61e9dd670081f1b5c8be9a181417cc97f189084ff28ade1ac32fc484cdf")
         pressure = hlv or launcher in ("28ea4040902b17314d1be5efe06f1b7facbc202114b004ffa72fa4f28ad01117",
                                 "00410cc73b8fe41cc6c4bf6fe69441e21d43dbca4ef76f5a11246c06f05ca482")
         memory = pressure or native or policy or launcher in ("fab1e7a1459f1864b2577e4f81532eb83bced30e840c2eacd638f6221e1b3b18",

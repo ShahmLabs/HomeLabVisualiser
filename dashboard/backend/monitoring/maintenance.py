@@ -616,7 +616,8 @@ def sync_operator_check(runs):
         policy = launcher in ("5a6fad78fd610831f7ccf940ab43b2effb5aaac9c647d92d86f773d7c5c3fff0",
                               "f0990fc7b8e53dcfb0dbc92e551fb59d845a2b4964a2d0ce4aa47c5aff3afc45")
         native = launcher=="cfe98800deb41767d1b5c34d75e55202c39f908321acd69fedc2c8a39ceab799"
-        hlv = launcher in ("fc9a92221b80f16bec4548ed24047c2843ea7affb247ea141fbdda3580c12b7f",
+        paced = launcher=="c93f3dfe25dd0b2dc33aa0e1b349e373368b35c20e264535c6fae98ac6002979"
+        hlv = paced or launcher in ("fc9a92221b80f16bec4548ed24047c2843ea7affb247ea141fbdda3580c12b7f",
                            "54d42898ec56c300c96597c584fc2bd61919cef863974c5487da51d36d30abc7",
                            "ba0fa57bec59ee725d6d7f44638470e3e2ff29c74821a8e28588630c1f85c22b")
         pressure = hlv or launcher in ("28ea4040902b17314d1be5efe06f1b7facbc202114b004ffa72fa4f28ad01117",
@@ -633,6 +634,7 @@ def sync_operator_check(runs):
             changed.append("Controller launcher")
         for path,expected in (
             (root/("state/production_host_hlv.py" if hlv else "state/production_host_memory.py" if memory else "state/production_host_acceptance.py"),
+             "07711664e7414af3bb7f60cfaf75011e87d73944669cc5e9b1abcebed9dc28b7" if paced else
              "f3155ea119e46f1174c9e6dcf13cbca38ab64cfff5b95c051a3f5e4c49223d16" if hlv else
              "7fac6da60ba35e4930183ae2f8535be59c30ad48e9f51114f3680522c7b2f6c7" if pressure else
              "64f208df9724be369cc8cfe22a0ed884fb818b1638dc5ffc51e8b48d3940d36f" if native else

@@ -2330,6 +2330,21 @@ class InventoryTests(unittest.TestCase):
                 present = [name for name, item in maintenance.markers().items() if item["state"] == "Present"]
                 self.assertEqual(present, [label])
 
+    def test_current_wud_runner_requires_the_reviewed_package(self):
+        import maintenance
+        from unittest.mock import patch
+        pins = {
+            "Invoke-WUDV19Automatic.ps1": "2f31384853fff7d1747cd00cf16ef4aded9112fc1d9131f58b94d57b4a63786b",
+            "Assert-WUDV16Readiness.ps1": "c7fe122714a38401e98fcb444bd94d2063f8ef87dde59130b72c5a35a6f77a06",
+            "Assert-AwacIdle.py": "36923be01549423693c3133a62fd8f735d0740de826b84bd4f68d3689eb0ce1e",
+            "PackageHashes.json": "186c09f7d407dcf98cb6bc2cfa8e284db5a206164af8ab153c4a3fffa856765b",
+        }
+        with patch("maintenance.read_config", side_effect=lambda p: ("", pins[p.name])):
+            self.assertEqual(maintenance.runner_matches(), "Mobile identity check")
+            for name in pins:
+                with self.subTest(name=name), patch.dict(pins, {name: "0"*64}):
+                    self.assertIsNone(maintenance.runner_matches())
+
     def test_wud_mobile_release_requires_matching_companion_files(self):
         import maintenance
         from unittest.mock import patch

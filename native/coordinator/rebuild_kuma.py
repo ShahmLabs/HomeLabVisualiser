@@ -44,6 +44,16 @@ def copy_db(source, target):
     dst.close()
 
 
+def verify_bindings(db, expected):
+    rows = db.execute("""SELECT substr(description, length('HLV Coordinator / ')+1), push_token, active
+                         FROM monitor WHERE type='push' AND description LIKE 'HLV Coordinator / %'""").fetchall()
+    require(len(rows) == len(expected) and all(active == 1 and token for _, token, active in rows)
+            and {key: token for key, token, _ in rows} == expected, "Coordinator mapping drift")
+    require(not db.execute("""SELECT 1 FROM monitor WHERE type='push' GROUP BY push_token
+                              HAVING count(*) > 1 AND max(description LIKE 'HLV Coordinator / %') LIMIT 1""").fetchone(),
+            "Duplicate coordinator push destination")
+
+
 def rebuild(path, checks, existing=None):
     collector = json.loads(COLLECTOR.read_text(encoding="utf-8-sig"))
     covered = {"Docker/" + x["target"] for x in collector["monitors"] if x["kind"] == "container"}
@@ -77,9 +87,7 @@ def rebuild(path, checks, existing=None):
                 for table in tables:
                     db.execute(f"insert into {table} select * from prior_{table}")
             else:
-                mapped = db.execute("select description, push_token from monitor where type='push' and description like 'HLV Coordinator / %'").fetchall()
-                require(len(mapped) == len(existing) and all(existing.get(k.removeprefix("HLV Coordinator / ")) == v
-                                                              for k, v in mapped), "Coordinator mapping drift")
+                verify_bindings(db, existing)
                 covered.update(existing)
             owner, = db.execute("select user_id from monitor where id=54").fetchone()
             groups = {}
@@ -109,13 +117,17 @@ def rebuild(path, checks, existing=None):
             db.execute("""UPDATE monitor SET weight=90-10*CAST(substr(name,1,2) AS INTEGER)
                 WHERE type='group' AND parent IS NULL AND name GLOB '0[1-8] | *'
                 AND weight<>90-10*CAST(substr(name,1,2) AS INTEGER)""")
+            routes = db.execute("""SELECT id FROM notification WHERE user_id=? AND active=1 AND name='Kuma Alerts'
+                                   AND json_extract(config,'$.type')='webhook'
+                                   AND json_extract(config,'$.webhookURL') LIKE 'http://host.docker.internal:8719/%'""",
+                                (owner,)).fetchall()
+            require(len(routes) == 1, "Missing or ambiguous Kuma Alerts route")
+            alert_id = routes[0][0]
             db.execute("""INSERT INTO monitor_notification (monitor_id, notification_id)
-                        SELECT m.id,n.id FROM monitor m JOIN notification n ON n.user_id=m.user_id
-                        WHERE m.type='group' AND n.active=1 AND n.name='Kuma Alerts'
-                        AND json_extract(n.config,'$.type')='webhook'
-                        AND json_extract(n.config,'$.webhookURL') LIKE 'http://host.docker.internal:8719/%'
+                        SELECT m.id,? FROM monitor m WHERE m.type='group' AND m.user_id=?
                         AND NOT EXISTS (SELECT 1 FROM monitor_notification r
-                            WHERE r.monitor_id=m.id AND r.notification_id=n.id)""")
+                            WHERE r.monitor_id=m.id AND r.notification_id=?)""", (alert_id, owner, alert_id))
+            verify_bindings(db, tokens)
             check(db)
             added = len(tokens) - len(existing or {})
             require(db.execute("select count(*) from monitor").fetchone()[0] == original + added + added_groups,

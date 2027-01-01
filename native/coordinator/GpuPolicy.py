@@ -16,7 +16,7 @@ SAMPLE = STATE / 'gaming-pressure.json'
 
 def load_adapter():
     path = STATE / 'Manage-AwacGamingPressure.py'
-    if hashlib.sha256(path.read_bytes()).hexdigest() != 'e107d1c8c4067b08443297445f6ae03a4f4e38ece10fa1293545136246565cd7':
+    if hashlib.sha256(path.read_bytes()).hexdigest() != '1be85d81a1aa881384584e6dfcf2d7060845b2be3d0f7f065207f302e3d6c8aa':
         raise RuntimeError('AWAC GPU adapter changed')
     spec = importlib.util.spec_from_file_location('gpu_worker', path)
     adapter = importlib.util.module_from_spec(spec)

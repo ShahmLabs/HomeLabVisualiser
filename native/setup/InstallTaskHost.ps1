@@ -41,9 +41,9 @@ if ((Test-Path -LiteralPath $sessionDir) -and ((Get-Item -LiteralPath $sessionDi
 }
 $adapter = 'C:\Program Files\HomeLab\AWAC\Controller\state\Manage-AwacGamingPressure.py'
 $python = 'C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe'
-if ((Get-FileHash -LiteralPath $adapter).Hash -cne 'E107D1C8C4067B08443297445F6AE03A4F4E38ECE10FA1293545136246565CD7' -or
+if ((Get-FileHash -LiteralPath $adapter).Hash -cne '1BE85D81A1AA881384584E6DFCF2D7060845B2BE3D0F7F065207F302E3D6C8AA' -or
     (Get-FileHash -LiteralPath $python).Hash -cne '4E67D9E9A3673AA7B6219F1280D5EC3F1B6C0D5BD98EA8688C72D0CB7582D664' -or
-    (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'GpuPolicy.py')).Hash -cne 'EF1B4E36D16E2635E8509402DA6DA3E4C13FAB324B153FE663845C2ACD0E3081') {
+    (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'GpuPolicy.py')).Hash -cne '09AE4F5C78F43DE1F52B9CD94C724108522D3C1CAD90F6870E5FDFF4363B9BAC') {
     throw 'GPU policy or controller dependencies changed since staging.'
 }
 $services = @{

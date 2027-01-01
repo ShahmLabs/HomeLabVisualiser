@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import sqlite3
@@ -126,6 +127,16 @@ def rebuild(path, checks, existing=None):
     return tokens, rules_changed
 
 
+def stable_additions(preview, live, previous):
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(live["at"])
+    require(0 <= age.total_seconds() < 120, "Coordinator status is stale")
+    additions = preview.keys() - set(previous)
+    require(additions == live["checks"].keys() - set(previous), "Discovery changed; refresh preview after a stable cycle")
+    require(not any(re.match(r"Docker/[0-9a-f]{12}_", key) for key in additions),
+            "Transient Compose replacements detected; retry after deployment")
+    return additions
+
+
 def start():
     docker("start", KUMA)
     for _ in range(45):
@@ -154,7 +165,8 @@ def main():
         existing = json.loads(PUSH.read_text())
         previous = json.loads(inventory.read_text())
         require(existing and existing.keys() <= set(previous), "Invalid coordinator inventory")
-        backup = ROOT / "before-extend.db"
+        additions = stable_additions(data["checks"], json.loads((ROOT / "status.json").read_text()), previous)
+        backup = ROOT / f"before-extend-{len(existing)}-feeds.db"
     else:
         require(not PUSH.exists() and not BACKUP.exists(), "Rebuild already staged or applied")
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
@@ -166,6 +178,12 @@ def main():
             return
     if not args.apply:
         return
+    if args.extend:
+        require(not backup.exists(), "Previous extension backup needs review")
+        require(stable_additions(data["checks"], json.loads((ROOT / "status.json").read_text()), previous) == additions,
+                "Inventory changed during rehearsal")
+        require(json.loads(PUSH.read_text()) == existing and json.loads(inventory.read_text()) == previous,
+                "Coordinator mapping changed during rehearsal")
     mount = docker("inspect", "-f", '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}', KUMA)
     require(Path(mount).resolve() == DB.parent.resolve(), "Unexpected Kuma mount")
     require(docker("inspect", "-f", "{{.State.Running}}", KUMA) == "true", "Kuma was already offline")
@@ -175,6 +193,7 @@ def main():
         copy_db(DB, backup)
         tokens, _ = rebuild(DB, data["checks"], existing)
         changed = True
+        require(tokens.keys() == planned.keys(), "Live monitor plan changed")
         new = PUSH.with_suffix(".new")
         new.write_text(json.dumps(tokens))
         updated = inventory.with_suffix(".new")

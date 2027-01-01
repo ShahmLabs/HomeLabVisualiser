@@ -420,6 +420,10 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             0x80070005 => "Access denied",
             0x8007010B => "Invalid working directory",
             0x8007052E => "Task account sign-in failed",
+            0x800710E0 => "Task Scheduler declined launch. Check for a missed schedule (event 153) or unmet start conditions",
+            1 when name == "ProcessDashboardRequests" => @"Dashboard poll failed. Check WUD-dashboard.sha256 against PackageHashes.json and the poll log",
+            1 when name == "VerifyScanFreshness" => @"Check WUD State\scheduled-scan-health.json for the last completed registry scan",
+            1 when name == "CoordinateManagedUpdates" => @"Managed update failed. Check WUD-Custom-Updates\coordinator-runs for this run",
             0xC000013A => "Process interrupted",
             0x41306 => "Task terminated",
             0xC0000005 => "Process access violation",
@@ -456,7 +460,34 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                     }
                 }
             }
-            else if (name == "CoordinateAutomaticUpdates")
+            else if (name == "VerifyScanFreshness" && code == 1)
+            {
+                var file = new FileInfo(@"D:\Docker\Compose\wud\State\scheduled-scan-health.json");
+                if (file.Exists && file.Length <= 16384 && file.LastWriteTime >= started)
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllBytes(file.FullName));
+                    var data = doc.RootElement;
+                    if (data.TryGetProperty("checkedAt", out var check) && check.TryGetDateTimeOffset(out var time)
+                        && Math.Abs((time.LocalDateTime - started).TotalSeconds) < 60
+                        && data.TryGetProperty("status", out var status) && status.GetString() == "STALE"
+                        && data.TryGetProperty("lastScan", out var last) && last.TryGetDateTimeOffset(out var scan))
+                        reason = $"Registry scan overdue. Last completed {scan.LocalDateTime:yyyy-MM-dd HH:mm:ss}";
+                }
+            }
+            else if (name == "CoordinateManagedUpdates" && code == 1)
+            {
+                var logs = new DirectoryInfo(@"D:\Docker\Maintenance\WUD-Custom-Updates\coordinator-runs");
+                var log = logs.EnumerateFiles($"{started:yyyyMMdd-HH}*.log")
+                    .Where(f => f.LastWriteTime >= started && f.Length <= 1048576
+                        && DateTime.TryParseExact(Path.GetFileNameWithoutExtension(f.Name), "yyyyMMdd-HHmmss-fff",
+                            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var run)
+                        && run >= started && run < started.AddMinutes(1))
+                    .OrderBy(f => f.LastWriteTimeUtc).FirstOrDefault();
+                if (log != null && File.ReadLines(log.FullName).Any(line =>
+                    line.Contains("managed-update.lock") && line.Contains("being used by another process")))
+                    reason = "Another process held managed-update.lock. See " + log.Name;
+            }
+            else if (name == "CoordinateAutomaticUpdates" && (uint)code != 0x800710E0)
             {
                 var reports = new DirectoryInfo(@"D:\Docker\Maintenance\WUD-Custom-Updates\V19-Automatic\Reports");
                 var report = reports.EnumerateFiles("WUD-V19-Automatic-*.json")
@@ -485,6 +516,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                 {
                     var line = File.ReadLines(file.FullName).LastOrDefault() ?? "";
                     if (line.Contains("Command failed: docker.exe")) reason = "Kuma check via Docker failed. See whispersubs-monitor-v15/sync.log";
+                    else if (line.Contains("WinError 2]")) reason = "AWAC endpoint or command missing. Check controller startup and whispersubs-monitor-v15/sync.log";
                     else if (line.Contains("WinError 231")) reason = "AWAC command pipe busy. Check model transition and whispersubs-monitor-v15/sync.log";
                     else if (line.Contains("maintenance mismatch retained")) reason = "AWAC busy. WhisperSubs maintenance differs from its gate. Retry after model transition";
                     else if (line.Contains("Maintenance writer busy")) reason = "Another operation is changing maintenance. Check the next scheduled run";

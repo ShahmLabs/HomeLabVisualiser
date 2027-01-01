@@ -465,12 +465,59 @@ def push_links(snapshot):
                 node["mapping"] = "Task history only"
 
 
+# Only fixed diagnostic labels may cross the Kuma collector boundary.
+TASK_FAILURES = {
+    "Maintenance tasks active: StartMobileHost": (
+        "WUD blocked by StartMobileHost", "Check the AWAC Mobile process identity and the reviewed controller and runtime hashes in WudConflicts.ps1."),
+    "Maintenance tasks active: CoordinateEncoding": (
+        "HEVC encoding active", "Check the running encoding job before retrying the update."),
+    "Maintenance tasks active: ConvertNextcloudMedia": (
+        "Nextcloud conversion active", "Wait for the Nextcloud media conversion to finish."),
+    "Maintenance tasks active: CleanTorrents": (
+        "Torrent cleanup active", "Check the torrent cleanup task before retrying."),
+    "Maintenance tasks active: managed-update.lock busy for 30 seconds": (
+        "WUD update lock busy", "Check the managed update in progress and its run log."),
+    "Maintenance tasks active: coordinator.lock busy for 30 seconds": (
+        "WUD coordinator lock busy", "Check the coordinator run in progress."),
+    "Dashboard poll failed. Check WUD-dashboard.sha256 against PackageHashes.json and the poll log": (
+        "WUD dashboard poll failed", "Compare WUD-dashboard.sha256 with PackageHashes.json and review the poll log."),
+    "Home Link display ready locally. Check Tailscale Serve on 9446": (
+        "Home Link remote route unavailable", "Check Tailscale Serve on 9446. The local display listener responded."),
+    "Home Link display key missing or rejected": (
+        "Home Link display authentication failed", "Check the display pairing on the phone and HLV."),
+    "Another process owns Home Link display port 28896": (
+        "Home Link port conflict", "Review the listener on TCP 28896."),
+    "No valid display status from HLV on 28896": (
+        "Home Link display status unavailable", "Check the HLV display listener on TCP 28896."),
+    "Kuma check via Docker failed. See whispersubs-monitor-v15/sync.log": (
+        "WhisperSubs Docker check failed", "Check Docker availability and whispersubs-monitor-v15/sync.log."),
+    "AWAC command pipe busy. Check model transition and whispersubs-monitor-v15/sync.log": (
+        "WhisperSubs waiting for AWAC", "Check the model transition and whispersubs-monitor-v15/sync.log."),
+    "AWAC endpoint or command missing. Check controller startup and whispersubs-monitor-v15/sync.log": (
+        "WhisperSubs cannot reach AWAC", "Check controller startup and whispersubs-monitor-v15/sync.log."),
+    "WhisperSubs maintenance scope changed. Check monitors 110 and 111": (
+        "WhisperSubs maintenance scope changed", "Check Kuma monitors 110 and 111 against the workload hold."),
+    "Executable or script missing": (
+        "Task executable or script missing", "Verify the registered command and script path."),
+    "Access denied": (
+        "Task access denied", "Check the task account and access to its registered action."),
+    "Invalid working directory": (
+        "Task working directory missing", "Check the registered working directory."),
+    "Task account sign-in failed": (
+        "Task account sign-in failed", "Check the scheduled task account and sign-in method."),
+}
+TASK_CHECKS = {label: check for label, check in TASK_FAILURES.values()}
+
+
 def heartbeat_check(reason):
     if not isinstance(reason,str):
         return None
     if re.fullmatch(r"HTTP [45][0-9]{2}",reason):
         return "Compare the expected HTTP status with proxy and application logs at the heartbeat time."
-    if re.fullmatch(r"Task result (?:0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10})",reason):
+    code, separator, detail = reason.partition(" · ")
+    if re.fullmatch(r"Task result (?:0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10})",code):
+        if separator:
+            return TASK_CHECKS.get(detail)
         return "Compare the task action result and run log with the push check. A push may repeat an older result."
     return {
         "Connection refused":"Check the listener, published port and service state from the monitor network.",

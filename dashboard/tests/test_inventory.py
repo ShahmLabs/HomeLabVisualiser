@@ -923,6 +923,12 @@ class InventoryTests(unittest.TestCase):
         events = dict(observed=now,nodes={"execution:demo":dict(name="Demo")},runs={"Demo":[dict(events=[event])]})
         snapshot = dict(sources={"Events":events})
         self.assertIn("returned 0",heartbeat_finding(snapshot,node)["contradiction"])
+        from network import heartbeat_check
+        node["failureReason"] = "Task result 0x00000001 · WUD blocked by StartMobileHost"
+        detail = heartbeat_finding(snapshot,node)
+        self.assertIn("WudConflicts.ps1",detail["check"])
+        self.assertIn("returned 0",detail["contradiction"])
+        self.assertIsNone(heartbeat_check(node["failureReason"]+" https://private.invalid"))
         event["result"] = "1"
         self.assertIn("same code",heartbeat_finding(snapshot,node)["basis"])
         events["runs"]["Demo"].append(dict(events=[dict(event,record=10)]))

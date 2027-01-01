@@ -796,10 +796,9 @@ def heartbeat_finding(snapshot, node):
     check = heartbeat_check(reason)
     finding = dict(candidate=reason,confidence="Reported",at=at,basis="Kuma reported DOWN · "+reason+".",check=check)
     target = node.get("pushTarget","")
-    code = re.fullmatch(r"Task result (0x[0-9a-f]{1,8}|[0-9]{1,10})",reason,re.I)
+    code = re.fullmatch(r"Task result (0x[0-9a-f]{1,8}|[0-9]{1,10})",reason.partition(" · ")[0],re.I)
     if not code or not target.startswith("task:"):
         return finding
-    finding["check"] = "Compare the task action result and run log with the push check. A push may repeat an older result."
     events = snapshot["sources"].get("Events",{})
     if not fresh(snapshot,events) or events.get("reused"):
         return finding

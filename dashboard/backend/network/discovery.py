@@ -353,10 +353,15 @@ try {
 } catch { /* Older Kuma schemas may still provide working heartbeat data. */ }
 const history = [];
 const reasons = [];
+const taskFailures = new Map(__TASK_LABELS__);
 function failure(msg) {
     if (!msg) return null;
     const task = /^.+ failed at [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} · exit (-?[0-9]{1,10}) [(](0x[0-9A-Fa-f]{8})[)] · /.exec(msg);
-    if (task && (Number(task[1]) >>> 0) === Number(task[2])) return 'Task result '+task[2];
+    if (task && (Number(task[1]) >>> 0) === Number(task[2])) {
+        const text = msg.slice(task[0].length).replace(/ · WUD-V19-Automatic-[0-9]{8}-[0-9]{6}-[0-9]{3}[.]json$/, '');
+        const label = taskFailures.get(text);
+        return 'Task result '+task[2]+(label ? ' · '+label : '');
+    }
     const http = /(?:status code|HTTP)[: ]+([45][0-9]{2})(?![0-9])/i.exec(msg);
     if (http) return 'HTTP '+http[1];
     if (/ECONNREFUSED|connection refused/i.test(msg)) return 'Connection refused';
@@ -438,7 +443,7 @@ for (const row of rows) {
     } catch {}
 }
 console.log(JSON.stringify({rows,history,reasons,cursor,limited,assignments,pushChecks}));
-"""
+""".replace("__TASK_LABELS__", json.dumps([(text, pair[0]) for text, pair in network.TASK_FAILURES.items()]))
 
 
 PUSH_CONFIG = Path("D:/Docker/Maintenance/Kuma-Collectors/monitors.json")

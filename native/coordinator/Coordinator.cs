@@ -31,21 +31,27 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         return (data.GetProperty("gaming").GetBoolean(), status == "busy" || speech == "busy");
     }
 
-    internal bool? PauseRequest(bool? large, bool busy, ulong? available)
+    internal (bool? Decision, string Reason) PauseRequest(bool? large, bool busy, ulong? available)
     {
         // Hold the current state between thresholds. An unknown sample breaks the streak.
-        bool? request = (large, busy, available) switch
+        (bool? request, string reason) = (large, busy, available) switch
         {
-            (null, _, _) => null,
-            (false, false, _) => false,
-            (_, _, < (3UL << 30)) => true,
-            (_, _, >= (5UL << 30)) => false,
-            _ => null
+            (null, _, _) => ((bool?)null, "workload_unknown"),
+            (false, false, _) => (false, "idle"),
+            (_, _, null) => (null, "memory_unknown"),
+            (_, _, < (3UL << 30)) => (true, "sustained_pressure"),
+            (_, _, >= (5UL << 30)) => (false, "memory_recovered"),
+            _ => (null, "between_thresholds")
         };
-        bool urgent = request == true && available < (1536UL << 20);
-        bool? decision = urgent || request == previousRequest ? request : null;
+        bool? decision = request;
+        if (request == true && available < (1536UL << 20)) reason = "urgent_pressure";
+        else if (request.HasValue && request != previousRequest)
+        {
+            decision = null;
+            reason = request.Value ? "confirming_pressure" : "confirming_release";
+        }
         previousRequest = request;
-        return decision;
+        return (decision, reason);
     }
     protected override Task ExecuteAsync(CancellationToken token) => Run(false, token);
 
@@ -101,7 +107,9 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                 if (!preview) RecoverMediaReleases();
                 Observe("Windows tasks", Tasks);
                 Observe("Host processes", Hosts);
-                try { await Containers(large, gaming, PauseRequest(checks["Host/Assistant router"].Up ? large : null, busy, CacheRelief.AvailableBytes()), token); }
+                var available = CacheRelief.AvailableBytes();
+                var policy = PauseRequest(checks["Host/Assistant router"].Up ? large : null, busy, available);
+                try { await Containers(large, gaming, policy.Decision, token); }
                 catch (Exception ex) { checks["Host/Docker inventory"] = new(false, ex.GetType().Name); }
                 if (preview) checks["Host/New inventory"] = new(true, "Preview");
                 else
@@ -118,7 +126,13 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                         checks["Host/New inventory"] = checks["Host/HLV Coordinator"] = new(false, "Kuma push map unavailable");
                     }
                 }
-                Save(preview ? "preview.json" : "status.json", new { at = DateTime.UtcNow, large, gaming, checks });
+                var aiPause = new {
+                    availableMiB = available >> 20,
+                    recommendation = policy.Decision switch { true => "pause", false => "resume", _ => "hold" },
+                    reason = policy.Reason,
+                    maintenance = File.Exists(Path.Combine(root, "maintenance.flag"))
+                };
+                Save(preview ? "preview.json" : "status.json", new { at = DateTime.UtcNow, large, gaming, aiPause, checks });
             }
             catch (Exception ex)
             {
@@ -830,7 +844,11 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         catch (Exception) when (!token.IsCancellationRequested) { return false; }
     }
 
+    // The game control plane and server processes use Wings CPU policy only.
+    static bool CanPause(string[] row) => row[5] == "" && !Critical(row[1]);
+
     static bool Critical(string name) =>
+        name.StartsWith("pterodactyl-", StringComparison.Ordinal) ||
         name.StartsWith("nextcloud-aio-", StringComparison.Ordinal) ||
         name.StartsWith("artex-", StringComparison.Ordinal) ||
         name.StartsWith("databases-", StringComparison.Ordinal) ||
@@ -892,7 +910,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             }
         }
         var options = Path.Combine(root, "pause-on-ai.txt");
-        var eligible = rows.Where(r => r[4] == "" && !Critical(r[1])).Select(r => r[1]).ToHashSet(StringComparer.Ordinal);
+        var eligible = rows.Where(r => r[4] == "" && CanPause(r)).Select(r => r[1]).ToHashSet(StringComparer.Ordinal);
         var selected = new HashSet<string>(StringComparer.Ordinal);
         bool optionsReady = true;
         try
@@ -956,7 +974,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             bool ours = state == "paused" && owned.Contains(id);
             string key = "Docker/" + name;
             checks[key] = new(healthy || idle || standby || ours, standby ? "AWAC hold: " + status : ours ? "HLV hold: " + status : idle ? "On demand: " + status : status);
-            bool optedIn = !Critical(name) && (row[4] == "true" || selected.Contains(name));
+            bool optedIn = CanPause(row) && (row[4] == "true" || selected.Contains(name));
             if (once || !ledgerReady || !optionsReady || File.Exists(Path.Combine(root, "maintenance.flag"))) continue;
             if (!owned.Contains(id) && (!optedIn || pause != true)) continue;
             try

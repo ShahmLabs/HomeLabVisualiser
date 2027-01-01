@@ -18,6 +18,9 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Obj = System.Collections.Generic.Dictionary<string,object>;
 
+[assembly: System.Reflection.AssemblyTitle("HomeLab Visualiser (HLV)")]
+[assembly: System.Reflection.AssemblyProduct("HomeLab Visualiser")]
+
 static class Json {
     public static object Get(this Obj o, string key) {
         object value;

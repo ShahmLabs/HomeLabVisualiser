@@ -335,7 +335,7 @@ def certificates(hosts):
             leaves[name] = dict(pem=match[0],hosts=key[1])
     if leaves:
         try:
-            result = run(r"C:\Program Files\PowerShell\7\pwsh.exe","-NoProfile","-Command",
+            result = run(r"C:\Program Files\HomeLab\Workers\HLV.Inventory.exe","-NoProfile","-Command",
                          DECODE_CERTS,input_text=json.dumps(leaves),timeout=10)
             decoded.update(json.loads(result))
         except (OSError, ValueError, subprocess.SubprocessError):

@@ -44,7 +44,8 @@ import network
 from probe import run
 
 HOST = socket.gethostname()
-PS = r"C:\Program Files\PowerShell\7\pwsh.exe"
+PROBE = r"C:\Program Files\HomeLab\Workers\HLV.Probe.exe"
+PS = r"C:\Program Files\HomeLab\Workers\HLV.Inventory.exe"
 DOCKER = r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"
 ROOT = Path(__file__).parent
 # Export only exact matches against known non-secret preferences.
@@ -116,7 +117,7 @@ def windows():
     global _script_analysis, _task_definitions, _update_history
     rows = json.loads(run(PS, "-NoProfile", "-File", ROOT / "WindowsInventory.ps1", "-ReuseAnalysis",
                           input_text=json.dumps(dict(scripts=_script_analysis,tasks=_task_definitions,
-                                                     history=_update_history,python=sys.executable))))
+                                                     history=_update_history,python=PROBE))))
     _update_history = rows.get('updateWatch',{}).get('packageHistory',{})
     resources = rows["resources"]
     # SM_SHUTTINGDOWN is set while Windows tears down the user session.
@@ -304,7 +305,7 @@ def docker_stats():
     ids = [uid[10:] for uid in samples if re.fullmatch(r"container:[a-f0-9]{64}",uid)]
     if ids and len(ids)<=1000:
         try:
-            totals = run(sys.executable,"-I","-B",ROOT/"probe.py",input_text=" ".join(ids),timeout=4)
+            totals = run(PROBE,"-I","-B",ROOT/"probe.py",input_text=" ".join(ids),timeout=4)
             for line in totals.splitlines():
                 cid,values = json.loads(line)
                 if "container:"+cid in samples:
@@ -1920,7 +1921,7 @@ def gaming_relief(path, now):
 
 
 def awac(*args):
-    status = json.loads(run(sys.executable, "-I", "-c", AWAC, *args))
+    status = json.loads(run(PROBE, "-I", "-c", AWAC, *args))
     # AWAC also routes the small model in committed dual-runner profiles.
     desired, target = status.pop("desired"), status.pop("target")
     profile, state = status.get("profile"), status.get("residency")

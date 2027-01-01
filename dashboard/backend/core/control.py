@@ -68,7 +68,7 @@ MACHINE = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 SCOPES = {"user": (winreg.HKEY_CURRENT_USER, "Environment"), "machine": (winreg.HKEY_LOCAL_MACHINE, MACHINE)}
 LOCK = threading.Lock()
 UNKNOWN = "Unsupported value"
-PS = r"C:\Program Files\PowerShell\7\pwsh.exe"
+PS = r"C:\Program Files\HomeLab\Workers\HLV.Inventory.exe"
 
 
 def protect_token(value, decrypt=False):

@@ -616,7 +616,7 @@ def sync_operator_check(runs):
         policy = launcher in ("5a6fad78fd610831f7ccf940ab43b2effb5aaac9c647d92d86f773d7c5c3fff0",
                               "f0990fc7b8e53dcfb0dbc92e551fb59d845a2b4964a2d0ce4aa47c5aff3afc45")
         native = launcher=="cfe98800deb41767d1b5c34d75e55202c39f908321acd69fedc2c8a39ceab799"
-        paced = launcher=="c93f3dfe25dd0b2dc33aa0e1b349e373368b35c20e264535c6fae98ac6002979"
+        paced = launcher=="b91a77040249e0e2954e0ea32dd770781030353f6eec74d31d07f7a6e89dabdb"
         hlv = paced or launcher in ("fc9a92221b80f16bec4548ed24047c2843ea7affb247ea141fbdda3580c12b7f",
                            "54d42898ec56c300c96597c584fc2bd61919cef863974c5487da51d36d30abc7",
                            "ba0fa57bec59ee725d6d7f44638470e3e2ff29c74821a8e28588630c1f85c22b")
@@ -664,7 +664,7 @@ def sync_check(snapshot):
         raise ValueError("A maintenance check is already in progress.")
     try:
         try:
-            checks = json.loads(discovery.run(sys.executable,"-I","-c",SYNC_READS,timeout=10))
+            checks = json.loads(discovery.run(discovery.PROBE,"-I","-c",SYNC_READS,timeout=10))
         except (OSError,ValueError,subprocess.SubprocessError):
             checks = {key:dict(result="Unavailable") for key in ("status","telemetry")}
         scope = sync_scope(checks)
@@ -806,7 +806,7 @@ def review(snapshot, docker):
         report["runnerMatches"] = bool(mode)
         report["mobileGuard"] = mode=="Mobile identity check"
         try:
-            status = json.loads(discovery.run(sys.executable,"-I","-c",discovery.AWAC,"review"))
+            status = json.loads(discovery.run(discovery.PROBE,"-I","-c",discovery.AWAC,"review"))
             report["gates"] = status["gates"]
         except (OSError,ValueError,KeyError,subprocess.SubprocessError):
             report["gates"] = {}

@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot 'HLV.TaskHost.exe'
 $directory = 'C:\Program Files\HomeLab\Maintenance'
 $launcher = Join-Path $directory 'HLV.TaskHost.exe'
-$digest = 'E255EC27ED871F85E70C5B7188D150B4622E8F9923ADEA44C346C61B78C125B5'
+$digest = 'E38D4A8204C4F88D17CE63D96E189894AB465A54453AE60E42BC614E125E4943'
 foreach ($folder in 'C:\Program Files','C:\Program Files\HomeLab',$directory) {
     if ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unexpected link in $folder" }
 }

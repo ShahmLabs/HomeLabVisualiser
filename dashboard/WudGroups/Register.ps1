@@ -61,10 +61,11 @@ $existing=Get-ScheduledTask -TaskName $name -TaskPath '\HomeLab\Docker\WUD\'
 $prior=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(($existing.Actions.Arguments -split ' ')[-1]))
 $migrate=$prior.Replace("`r`n","`n") -ceq $legacy.Replace("`r`n","`n").Replace('__MANIFEST__',$PreviousRelease)
 if($existing.State -ne 'Ready' -or (!$migrate -and $prior -cne $guard)){throw 'Unexpected dashboard task'}
-$python='C:\Program Files\Python313\pythonw.exe'
-if ((Get-FileHash $python).Hash -cne '9C1437A2E692E9EC9D8B9EB0FD8A6432F8376510AC81B174437AD6A216C2C84B') {throw 'Hidden launcher drift'}
-$prefix='-I -S -B -c "import sys,subprocess as s;sys.exit(s.call(sys.argv[1:],creationflags=s.CREATE_NO_WINDOW))" "C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -NonInteractive -EncodedCommand '
-if (@($existing.Actions).Count -ne 1 -or $existing.Actions.Execute -ine $python -or
+$dashboardHost='C:\Program Files\HomeLab\Workers\WUD.Dashboard.Host.exe'
+if ((Get-FileHash -LiteralPath 'C:\Program Files\HomeLab\Workers\WUD.Dashboard.Host.exe').Hash -cne 'A6B604C85DC49ADB422E0450124F2FF1EAB47C1FD954B23B49BDADED45CD79DB' -or
+    (Get-FileHash -LiteralPath 'C:\Program Files\HomeLab\Workers\WUD.Dashboard.exe').Hash -cne '0EB75824D6060057787C684E551728110689908142B2956C6FB4839083660B88') {throw 'Dashboard worker drift'}
+$prefix='-NoProfile -NonInteractive -EncodedCommand '
+if (@($existing.Actions).Count -ne 1 -or $existing.Actions.Execute -ine $dashboardHost -or
     $existing.Actions.Arguments -cne ($prefix+[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($prior)))){throw 'Dashboard launcher drift'}
 if($migrate){
     if(Test-Path -LiteralPath $approval){throw 'Dashboard release already exists'}
@@ -73,7 +74,7 @@ if($VerifyOnly){return}
 if(!([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Publish from the authorized deployment account'}
 if($migrate){
     $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($guard))
-    $action=New-ScheduledTaskAction -Execute $python -Argument ($prefix+$encoded)
+    $action=New-ScheduledTaskAction -Execute $dashboardHost -Argument ($prefix+$encoded)
 }
 $tmp="$approval.$([guid]::NewGuid()).tmp"
 try {

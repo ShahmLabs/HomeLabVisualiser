@@ -842,6 +842,87 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         };
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern nint FindWindow(string className, string? title);
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(nint window, out int pid);
+    [DllImport("user32.dll")]
+    static extern bool IsHungAppWindow(nint window);
+
+    static Check PiluneStatus()
+    {
+        // Its guard and reserved-space helper can outlive the actual taskbar.
+        var window = FindWindow("PiluneShell", null);
+        if (window == 0 || GetWindowThreadProcessId(window, out int pid) == 0)
+            return new(false, "Pilune taskbar window absent");
+        try
+        {
+            using var owner = Process.GetProcessById(pid);
+            if (!owner.ProcessName.Equals("pilune", StringComparison.OrdinalIgnoreCase))
+                return new(false, "Unexpected Pilune taskbar owner");
+            return IsHungAppWindow(window) ? new(false, "Pilune taskbar not responding") : new(true, "Taskbar responding");
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return new(false, "Pilune taskbar owner unavailable: " + ex.GetType().Name);
+        }
+    }
+
+    static Check PressureSample(string path, DateTimeOffset now)
+    {
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            // Check a complete sample even if the recorder is appending the next one.
+            Span<byte> tail = stackalloc byte[8192];
+            long length = file.Length;
+            tail = tail[..(int)Math.Min(length, tail.Length)];
+            file.Position = length - tail.Length;
+            file.ReadExactly(tail);
+            int end = tail.LastIndexOf((byte)'\n');
+            if (end < 0) return new(false, "No complete AWAC pressure sample");
+            var line = tail[..end];
+            line = line[(line.LastIndexOf((byte)'\n') + 1)..];
+            using var doc = JsonDocument.Parse(line.ToArray());
+            var sample = doc.RootElement;
+            if (sample.ValueKind != JsonValueKind.Object || sample.TryGetProperty("error", out _) ||
+                !sample.TryGetProperty("host", out var host) || host.ValueKind != JsonValueKind.Object ||
+                !host.TryGetProperty("Available MBytes", out var ram) || ram.ValueKind != JsonValueKind.Number ||
+                !sample.TryGetProperty("utc", out var stamp) || stamp.ValueKind != JsonValueKind.String ||
+                !stamp.TryGetDateTimeOffset(out var time))
+                return new(false, "Invalid AWAC pressure sample. Check PressureLogs/host.jsonl");
+            double age = (now - time).TotalSeconds;
+            return new(age is >= -5 and <= 90, $"AWAC pressure sample age {age:F0}s");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return new(false, "AWAC pressure log unavailable: " + ex.GetType().Name);
+        }
+    }
+
+    void PreviewPrism()
+    {
+        // Only the session owner knows whether Prism exited normally and whether its watcher is alive.
+        string[] keys = { "Host/Watch-Prism", "Task/Monitoring/RecoverPrism" };
+        foreach (var key in keys) checks[key] = new(false, "No recent HLV session check");
+        try
+        {
+            using var statusFile = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "status.json")));
+            var snapshot = statusFile.RootElement;
+            if (!snapshot.TryGetProperty("at", out var at) || !at.TryGetDateTimeOffset(out var time) ||
+                (DateTimeOffset.UtcNow - time).TotalSeconds is < 0 or >= 120 ||
+                !snapshot.TryGetProperty("checks", out var results)) return;
+            foreach (var key in keys)
+                if (results.TryGetProperty(key, out var item) && item.TryGetProperty("Up", out var up) &&
+                    item.TryGetProperty("Detail", out var detail))
+                    checks[key] = new(up.GetBoolean(), "Session: " + detail.GetString());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            foreach (var key in keys) checks[key] = new(false, "HLV session snapshot unavailable: " + ex.GetType().Name);
+        }
+    }
+
     void Hosts()
     {
         var listeners = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
@@ -851,6 +932,10 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         if (failed != 0 || UnavailableSource("Host/HEVC retirement jobs") == null)
             checks["Host/HEVC retirement jobs"] = new(failed == 0, failed + " failed of " + retired.Length);
         foreach (var key in retired) checks.Remove(key);
+        checks["Host/Pilune"] = PiluneStatus();
+        checks["Host/AWAC pressure recorder"] = PressureSample(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AWAC", "PressureLogs", "host.jsonl"),
+            DateTimeOffset.UtcNow);
         var status = display?.Status;
         checks["Host/Monitor Remote"] = new(ports.Contains(28896) && status is null or "Ready",
             status == null ? "TCP 28896" : "Home Link display: " + status);
@@ -894,6 +979,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             checks["Host/OpenCode"] = new(ports.Contains(28894) && (editor.StartsWith("Responding") ||
                 editor == "Waiting for idle session"), "HLV: " + editor);
         }
+        else if (once && SessionRecovery.SessionRunning()) PreviewPrism();
         foreach (string drive in new[] { "C", "D" })
         {
             var disk = new DriveInfo(drive);

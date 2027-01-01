@@ -616,7 +616,7 @@ def sync_operator_check(runs):
         policy = launcher in ("5a6fad78fd610831f7ccf940ab43b2effb5aaac9c647d92d86f773d7c5c3fff0",
                               "f0990fc7b8e53dcfb0dbc92e551fb59d845a2b4964a2d0ce4aa47c5aff3afc45")
         native = launcher=="cfe98800deb41767d1b5c34d75e55202c39f908321acd69fedc2c8a39ceab799"
-        paced = launcher=="b91a77040249e0e2954e0ea32dd770781030353f6eec74d31d07f7a6e89dabdb"
+        paced = launcher=="38d9d8660487cba198fc6b3e24e53d85c82f2b78218abbb13eb85a3d08fe1118"
         hlv = paced or launcher in ("fc9a92221b80f16bec4548ed24047c2843ea7affb247ea141fbdda3580c12b7f",
                            "54d42898ec56c300c96597c584fc2bd61919cef863974c5487da51d36d30abc7",
                            "ba0fa57bec59ee725d6d7f44638470e3e2ff29c74821a8e28588630c1f85c22b")

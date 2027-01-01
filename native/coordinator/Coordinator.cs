@@ -20,17 +20,15 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         @"\HomeLab\AI\StartDocsMCPServer", @"\HomeLab\Services\Nextcloud\CompressUploads", @"\HomeLab\Docker\WUD\StartMobileHost", @"\HomeLab\Applications\AWAC\StartMobileHost" };
     bool once;
     bool? previousRequest;
+    bool wingsManaged;
 
-    static (bool Gaming, bool? Large, bool Busy) ReadWorkload(JsonElement data)
+    static (bool Gaming, bool Busy) ReadWorkload(JsonElement data)
     {
         var status = data.GetProperty("status").GetString();
         var speech = data.GetProperty("speech").GetString();
         if (status is not ("up" or "busy") || speech is not ("up" or "busy"))
             throw new InvalidDataException("Invalid router state");
-        var model = data.GetProperty("largeModel");
-        return (data.GetProperty("gaming").GetBoolean(),
-            model.ValueKind == JsonValueKind.Null ? null : model.GetBoolean(),
-            status == "busy" || speech == "busy");
+        return (data.GetProperty("gaming").GetBoolean(), status == "busy" || speech == "busy");
     }
 
     internal bool? PauseRequest(bool? large, bool busy, ulong? available)
@@ -68,16 +66,27 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             try
             {
                 checks.Clear();
+                wingsManaged = false;
                 bool? large = null;
                 bool gaming = false, busy = false;
+                var residency = AwacTelemetry.Read(token);
                 try
                 {
                     using var reply = JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:18791/health", token));
-                    (gaming, large, busy) = ReadWorkload(reply.RootElement);
+                    (gaming, busy) = ReadWorkload(reply.RootElement);
                     checks["Host/Assistant router"] = new(true, busy ? "busy" : "up");
                 }
                 catch (Exception ex) { checks["Host/Assistant router"] = new(false, ex.GetType().Name); }
-                checks["Host/AWAC residency"] = new(large.HasValue, large == true ? "Large model" : large == false ? "Normal" : "Telemetry stale");
+                try
+                {
+                    large = await residency;
+                    checks["Host/AWAC residency"] = new(true, large switch { true => "Large model", false => "Normal", null => "Transition" });
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested)
+                {
+                    checks["Host/AWAC residency"] = new(false, ex is InvalidDataException ? ex.Message :
+                        "AWAC telemetry " + (ex is OperationCanceledException ? "timed out" : ex.GetType().Name));
+                }
                 Observe("Windows services", WindowsServices);
                 docsReady = await DocsReady(token);
                 apiStatus = await NotificationStatus(8718, token);
@@ -92,7 +101,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                 if (!preview) RecoverMediaReleases();
                 Observe("Windows tasks", Tasks);
                 Observe("Host processes", Hosts);
-                try { await Containers(large, gaming, PauseRequest(large, busy, CacheRelief.AvailableBytes()), token); }
+                try { await Containers(large, gaming, PauseRequest(checks["Host/Assistant router"].Up ? large : null, busy, CacheRelief.AvailableBytes()), token); }
                 catch (Exception ex) { checks["Host/Docker inventory"] = new(false, ex.GetType().Name); }
                 if (preview) checks["Host/New inventory"] = new(true, "Preview");
                 else
@@ -607,6 +616,11 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                     string key = "Task" + path.Replace('\\', '/').Substring(8);
                     if (state == 1)
                     {
+                        if (key == WingsPolicy.Monitor && File.Exists(Path.Combine(AppContext.BaseDirectory, "wings.enabled")))
+                        {
+                            wingsManaged = true;
+                            checks[key] = new(false, "Waiting for Docker inventory");
+                        }
                         if (key is "Task/AI/Ollama/VerifyInferenceReadiness" or "Task/Services/PhotoPrism/ProcessMetadata"
                             or "Task/Media/HEVC/CoordinateEncoding")
                         {
@@ -813,28 +827,53 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             "photoprism-mariadb" or "local-sonarr" or "local-radarr" or "local-lidarr" or "local-prowlarr" or
             "qbittorrent" or "rustdesk-hbbs" or "rustdesk-hbbr";
 
-    static bool CodingReservation()
+    static (bool? Gaming, bool Reserved) ReadPressure()
     {
         try
         {
             using var sample = JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(receipt)!, "gaming-pressure.json")));
-            var root = sample.RootElement;
-            long age = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - root.GetProperty("at").GetInt64();
-            return age is >= 0 and <= 150 && root.GetProperty("large").GetBoolean() &&
-                root.GetProperty("stage").GetString() == "Whisper paused";
+            var data = sample.RootElement;
+            long age = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - data.GetProperty("at").GetInt64();
+            if (age is < 0 or >= 360) return default;
+            bool? playing = data.TryGetProperty("gaming", out var game) && game.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? game.GetBoolean() : null;
+            bool reserved = age <= 150 && data.TryGetProperty("large", out var large) && large.ValueKind == JsonValueKind.True &&
+                data.TryGetProperty("stage", out var stage) && stage.ValueKind == JsonValueKind.String && stage.GetString() == "Whisper paused";
+            return (playing, reserved);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
-            return false;
+            return default;
         }
     }
 
     async Task Containers(bool? large, bool gaming, bool? pause, CancellationToken token)
     {
         var rows = (await Docker(token, "ps", "-a", "--no-trunc", "--format",
-            "{{.ID}}|{{.Names}}|{{.State}}|{{.Status}}|{{.Label \"hlv.pause-on-ai\"}}"))
+            "{{.ID}}|{{.Names}}|{{.State}}|{{.Status}}|{{.Label \"hlv.pause-on-ai\"}}|{{if and (eq (.Label \"Service\") \"Pterodactyl\") (eq (.Label \"ContainerType\") \"server_process\")}}{{.Networks}}{{end}}"))
             .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim().Split('|')).ToArray();
-        if (rows.Length == 0 || rows.Any(r => r.Length != 5)) throw new InvalidDataException();
+        if (rows.Length == 0 || rows.Any(r => r.Length != 6)) throw new InvalidDataException();
+        if (wingsManaged && (once || File.Exists(Path.Combine(root, "maintenance.flag"))))
+            checks[WingsPolicy.Monitor] = new(true, once ? "Preview only" : "HLV maintenance hold");
+        else if (wingsManaged && checks["Host/Windows tasks"].Up)
+        {
+            try
+            {
+                var fileName = Path.Combine(root, "wings-cpu.json");
+                var ids = File.Exists(fileName)
+                    ? JsonSerializer.Deserialize<HashSet<string>>(File.ReadAllText(fileName)) ?? throw new InvalidDataException("Unreadable Wings CPU ledger")
+                    : new HashSet<string>();
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(10));
+                var detail = await WingsPolicy.Apply(rows, checks["Host/Assistant router"].Up ? gaming : ReadPressure().Gaming, ids,
+                    () => Save("wings-cpu.json", ids), args => Docker(deadline.Token, args), deadline.Token);
+                checks[WingsPolicy.Monitor] = new(true, detail);
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested)
+            {
+                checks[WingsPolicy.Monitor] = new(false, ex is InvalidDataException ? ex.Message : "Wings CPU policy: " + ex.GetType().Name);
+            }
+        }
         var options = Path.Combine(root, "pause-on-ai.txt");
         var eligible = rows.Where(r => r[4] == "" && !Critical(r[1])).Select(r => r[1]).ToHashSet(StringComparer.Ordinal);
         var selected = new HashSet<string>(StringComparer.Ordinal);
@@ -873,7 +912,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         var worker = rows.FirstOrDefault(r => r[1] == "local-whispersubs-gpu-worker");
         bool held = false;
         if (worker != null && worker[2] == "exited" && worker[3].StartsWith("Exited (0)") &&
-            File.Exists(receipt) && (large == true || gaming || CodingReservation()))
+            File.Exists(receipt) && (large == true || gaming || ReadPressure().Reserved))
         {
             try
             {

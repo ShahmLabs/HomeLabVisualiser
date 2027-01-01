@@ -403,11 +403,35 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool WaitNamedPipeW(string name, uint timeout);
 
-    static Check SharedLabMcp()
+    static Check SharedLabMcp(out bool missing)
     {
+        missing = false;
         if (WaitNamedPipeW(@"\\.\pipe\ShahmLabs.LabMCP.v1", 100))
             return new(true, "Shared MCP listener ready");
-        return new(false, "LabMCP pipe unavailable, Windows error " + Marshal.GetLastWin32Error());
+        int error = Marshal.GetLastWin32Error();
+        if (error == 2)
+        {
+            // An on-demand client may have started the host outside Task Scheduler.
+            var hosts = Process.GetProcessesByName("LabMCP.Shared");
+            missing = hosts.Length == 0;
+            foreach (var host in hosts) host.Dispose();
+        }
+        return new(false, "LabMCP pipe unavailable, Windows error " + error);
+    }
+
+    static void StartSharedLabMcp(dynamic task)
+    {
+        const string directory = @"D:\Projects\LabMCP";
+        var definition = task.Definition;
+        if (task.Path != @"\LabMCP Shared Service" || definition.Principal.RunLevel != 0 ||
+            definition.Settings.MultipleInstances != 2 || definition.Actions.Count != 1)
+            throw new InvalidOperationException("LabMCP registration changed");
+        var action = definition.Actions.Item(1);
+        if (action.Type != 0 || action.Path != directory + @"\.venv\Scripts\LabMCP.Shared.exe" ||
+            action.WorkingDirectory != directory || !string.IsNullOrEmpty((string?)action.Arguments))
+            throw new InvalidOperationException("LabMCP action changed");
+        SharedLabMcp(out bool missing);
+        if (missing && task.Enabled && task.State == 3) task.Run(null);
     }
 
     void StartupTask(dynamic folder, string taskName, string name)
@@ -420,8 +444,16 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             {
                 int state = task.State;
                 int result = task.LastTaskResult;
-                if (state == 1) checks[key] = new(false, taskName + " disabled");
-                else if (name == "LabMCP") checks[key] = SharedLabMcp();
+                if (state == 1)
+                {
+                    misses.Remove(key);
+                    checks[key] = new(false, taskName + " disabled");
+                }
+                else if (name == "LabMCP")
+                {
+                    checks[key] = SharedLabMcp(out bool missing);
+                    Recover(key, !missing || state != 3, () => StartSharedLabMcp(task));
+                }
                 else if (name == "SSD write audit")
                     checks[key] = AuditSample(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WuWaDiagnostics"), DateTimeOffset.Now);
                 else
@@ -430,7 +462,11 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             }
             finally { Marshal.ReleaseComObject(task); }
         }
-        catch (Exception ex) { checks[key] = new(false, taskName + " check failed: " + ex.GetType().Name); }
+        catch (Exception ex)
+        {
+            misses.Remove(key);
+            checks[key] = new(false, taskName + " check failed: " + ex.GetType().Name);
+        }
     }
 
     void Tasks()

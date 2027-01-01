@@ -619,6 +619,34 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         }
     }
 
+    static Check GameRelayStatus(string file, DateTimeOffset started, DateTimeOffset now)
+    {
+        // A full address refresh can wait on five 25-second commands plus the 30-second loop.
+        var waiting = now - started < TimeSpan.FromMinutes(3);
+        try
+        {
+            using var pulse = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var doc = JsonDocument.Parse(pulse);
+            var data = doc.RootElement;
+            long at = data.GetProperty("at").GetInt64();
+            if (at < started.ToUnixTimeSeconds() && waiting) return new(true, "Waiting for IPv6 relay startup");
+            if (at < started.ToUnixTimeSeconds() || at > now.ToUnixTimeSeconds() || at < now.ToUnixTimeSeconds() - 180)
+                return new(false, "IPv6 relay heartbeat stale or clock mismatch");
+            if (data.TryGetProperty("relay_ok", out var relayOk) && !relayOk.GetBoolean())
+                return new(false, "IPv6 relay listener disconnected");
+            if (!data.GetProperty("router_matches").GetBoolean()) return new(false, "IPv6 address differs from the configured router destination");
+            if (!data.GetProperty("dns").GetBoolean()) return new(false, "IPv6 relay DNS sync failed");
+            if (data.TryGetProperty("docker_ok", out var dockerOk) && !dockerOk.GetBoolean())
+                return new(false, "IPv6 relay cannot read Docker game status");
+            return new(true, data.GetProperty("game").GetBoolean() ? "IPv6 relay active" : "IPv6 relay on standby");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or
+                                   InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            return waiting ? new(true, "Waiting for IPv6 relay startup") : new(false, "IPv6 relay heartbeat unavailable: " + ex.GetType().Name);
+        }
+    }
+
     static Check LightingStatus(TimeSpan elapsed, int servers, System.Net.IPEndPoint[] listeners)
     {
         var sdk = listeners.Where(p => p.Port == 46742).ToArray();
@@ -684,9 +712,12 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                     }
                     bool resident = restartTasks.Contains(path);
                     bool running = state == 4;
-                    bool shouldRun = resident || key is "Task/Applications/AWAC/StartController" or "Task/System/Hardware/StartOpenRGB";
+                    bool shouldRun = resident || key is "Task/Applications/PterodactylIPv6" or "Task/Applications/AWAC/StartController" or "Task/System/Hardware/StartOpenRGB";
                     bool ok = running || state == 2 || (!shouldRun && state == 3 && result is 0 or 267011);
                     checks[key] = new(ok, running ? "Running" : state == 2 ? "Queued" : shouldRun && result == 0 ? Path.GetFileName(path) + " stopped unexpectedly after a clean exit" : result == 267011 ? "Never run" : result == 0 ? "Last exit 0" : FailureDetail(path, result, (DateTime)task.LastRunTime));
+                    if (running && key == "Task/Applications/PterodactylIPv6")
+                        checks[key] = GameRelayStatus(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                            "Pterodactyl-network.json"), new DateTimeOffset((DateTime)task.LastRunTime), DateTimeOffset.UtcNow);
                     if (running && key == "Task/Applications/AWAC/StartController")
                         checks[key] = ControllerProgress(@"C:\Program Files\HomeLab\AWAC\Controller\state",
                             ((DateTime)task.LastRunTime).ToUniversalTime(), DateTime.UtcNow);

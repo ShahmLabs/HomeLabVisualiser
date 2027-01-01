@@ -19,7 +19,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
     static readonly string[] restartTasks = { @"\HomeLab\Applications\Assistant\StartRouter", @"\HomeLab\Applications\Assistant\StartGateway",
         @"\HomeLab\AI\StartDocsMCPServer", @"\HomeLab\Services\Nextcloud\CompressUploads", @"\HomeLab\Docker\WUD\StartMobileHost", @"\HomeLab\Applications\AWAC\StartMobileHost" };
     bool once;
-    bool previousIdle;
+    bool? previousRequest;
 
     static (bool Gaming, bool? Large, bool Busy) ReadWorkload(JsonElement data)
     {
@@ -33,13 +33,21 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             status == "busy" || speech == "busy");
     }
 
-    bool? PauseRequest(bool? large, bool busy)
+    internal bool? PauseRequest(bool? large, bool busy, ulong? available)
     {
-        bool idle = large == false && !busy;
-        // Require two consecutive idle polls before releasing an owned pause.
-        bool? request = !large.HasValue || (idle && !previousIdle) ? null : !idle;
-        previousIdle = idle;
-        return request;
+        // Hold the current state between thresholds. An unknown sample breaks the streak.
+        bool? request = (large, busy, available) switch
+        {
+            (null, _, _) => null,
+            (false, false, _) => false,
+            (_, _, < (3UL << 30)) => true,
+            (_, _, >= (5UL << 30)) => false,
+            _ => null
+        };
+        bool urgent = request == true && available < (1536UL << 20);
+        bool? decision = urgent || request == previousRequest ? request : null;
+        previousRequest = request;
+        return decision;
     }
     protected override Task ExecuteAsync(CancellationToken token) => Run(false, token);
 
@@ -84,7 +92,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                 if (!preview) RecoverMediaReleases();
                 Observe("Windows tasks", Tasks);
                 Observe("Host processes", Hosts);
-                try { await Containers(large, gaming, PauseRequest(large, busy), token); }
+                try { await Containers(large, gaming, PauseRequest(large, busy, CacheRelief.AvailableBytes()), token); }
                 catch (Exception ex) { checks["Host/Docker inventory"] = new(false, ex.GetType().Name); }
                 if (preview) checks["Host/New inventory"] = new(true, "Preview");
                 else

@@ -14,6 +14,12 @@ static class CacheRelief
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
 
+    internal static ulong? AvailableBytes()
+    {
+        var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        return GlobalMemoryStatusEx(ref memory) ? memory.Available : null;
+    }
+
     internal static int Run(string mode)
     {
         using var user = WindowsIdentity.GetCurrent();
@@ -34,10 +40,9 @@ static class CacheRelief
         var worker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             @"AWAC\MemoryPressure\Invoke-AwacMemoryRelief.ps1");
         if (!File.Exists(worker)) return 3;
-        var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
-        if (!GlobalMemoryStatusEx(ref memory)) return 4;
+        if (AvailableBytes() is not ulong available) return 4;
         // The existing worker measures pressure again and owns disk, cooldown and idle-cache safeguards.
-        if (mode != "--cache-check" && memory.Available >= (5UL << 30)) return 0;
+        if (mode != "--cache-check" && available >= (5UL << 30)) return 0;
         return Launch(worker, mode == "--cache-demand" ? "-OnDemand" : mode == "--cache-check" ? "-Inspect" : null);
     }
 

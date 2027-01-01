@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)][string]$Payload,
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$InstalledHash,
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ReleaseHash,
+    [switch]$UpdateOnly,
     [switch]$CheckOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -17,12 +18,13 @@ function Assert-Digest($path,$expected) {
 }
 Assert-Digest $live $InstalledHash
 Assert-Digest $Payload $ReleaseHash
-if (Test-Path -LiteralPath $marker) { throw 'Wings policy already managed' }
+if ((Test-Path -LiteralPath $marker -PathType Leaf) -ne $UpdateOnly.IsPresent) { throw 'Unexpected HLV game policy ownership' }
+$expectedLegacyState = if ($UpdateOnly) { 'Disabled' } else { 'Ready' }
 if ($session.Actions.Count -ne 1 -or $session.Actions.Execute -ine "$dir\HLV.Coordinator.exe" -or
     $session.Actions.Arguments -cne '--with-monitor --session-owner' -or $session.State -ne 'Running' -or
     $session.Principal.RunLevel -ne 'Limited' -or $legacy.Principal.RunLevel -ne 'Limited' -or
     $legacy.Actions.Count -ne 1 -or $legacy.Actions.Execute -ine 'C:\Program Files\Python313\pythonw.exe' -or
-    $legacy.Actions.Arguments -cne '-I -B "D:\Docker\Compose\pterodactyl\awac.py"' -or $legacy.State -ne 'Ready') {
+    $legacy.Actions.Arguments -cne '-I -B "D:\Docker\Compose\pterodactyl\awac.py"' -or $legacy.State -ne $expectedLegacyState) {
     throw 'The session owner or previous game task has changed or is busy.'
 }
 $before = Get-Content -LiteralPath $status -Raw | ConvertFrom-Json
@@ -49,8 +51,10 @@ $disabled = $stopped = $replaced = $enabled = $false
 try {
     [IO.File]::Copy($Payload,$staged,$false)
     Assert-Digest $staged $ReleaseHash
-    Disable-ScheduledTask -InputObject $legacy | Out-Null
-    $disabled = $true
+    if (!$UpdateOnly) {
+        Disable-ScheduledTask -InputObject $legacy | Out-Null
+        $disabled = $true
+    }
     if (Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object CommandLine -Like '*pterodactyl\awac.py*') {
         throw 'Old game task is still active'
     }
@@ -60,8 +64,10 @@ try {
     [IO.File]::Replace($staged,$live,$backup)
     $replaced = $true
     Assert-Digest $live $ReleaseHash
-    [IO.File]::Open($marker,'CreateNew','Write','None').Dispose()
-    $enabled = $true
+    if (!$UpdateOnly) {
+        [IO.File]::Open($marker,'CreateNew','Write','None').Dispose()
+        $enabled = $true
+    }
     $started = [datetime]::UtcNow
     Start-ScheduledTask -InputObject $session
     for ($i=0; $i -lt 60; $i++) {

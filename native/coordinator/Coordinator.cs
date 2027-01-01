@@ -139,10 +139,13 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
 
     void Recover(string key, bool up, Action restart)
     {
-        if (up) { misses.Remove(key); return; }
+        if (up || once || File.Exists(Path.Combine(root, "maintenance.flag")))
+        {
+            misses.Remove(key);
+            return;
+        }
         misses[key] = misses.GetValueOrDefault(key) + 1;
-        if (once || misses[key] < 3 || cooldown.GetValueOrDefault(key) > DateTime.UtcNow ||
-            File.Exists(Path.Combine(root, "maintenance.flag"))) return;
+        if (misses[key] < 3 || cooldown.GetValueOrDefault(key) > DateTime.UtcNow) return;
         cooldown[key] = DateTime.UtcNow.AddMinutes(15);
         try { restart(); }
         catch (Exception ex) { checks[key] = new(false, "Restore failed: " + ex.GetType().Name); }
@@ -772,8 +775,8 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                     using var child = Process.Start(start);
                 });
             }
-            else if (name == "openskydive" && checks["Host/Assistant router"].Up)
-                Recover(key, up, () => {
+            else if (name == "openskydive")
+                Recover(key, up || !checks["Host/Assistant router"].Up, () => {
                     using var child = Process.Start(new ProcessStartInfo(@"C:\Program Files\PowerShell\7\pwsh.exe") {
                         UseShellExecute = false, CreateNoWindow = true,
                         ArgumentList = { "-NoProfile", "-NonInteractive", "-File", @"D:\Projects\Assistant\desktop\desktop.ps1" }

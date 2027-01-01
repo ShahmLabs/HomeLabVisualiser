@@ -383,6 +383,16 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         };
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool WaitNamedPipeW(string name, uint timeout);
+
+    static Check SharedLabMcp()
+    {
+        if (WaitNamedPipeW(@"\\.\pipe\ShahmLabs.LabMCP.v1", 100))
+            return new(true, "Shared MCP listener ready");
+        return new(false, "LabMCP pipe unavailable, Windows error " + Marshal.GetLastWin32Error());
+    }
+
     void StartupTask(dynamic folder, string taskName, string name)
     {
         string key = "Host/" + name;
@@ -394,6 +404,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                 int state = task.State;
                 int result = task.LastTaskResult;
                 if (state == 1) checks[key] = new(false, taskName + " disabled");
+                else if (name == "LabMCP") checks[key] = SharedLabMcp();
                 else if (name == "SSD write audit")
                     checks[key] = AuditSample(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WuWaDiagnostics"), DateTimeOffset.Now);
                 else
@@ -418,6 +429,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             {
                 StartupTask(folder, "Custom - SSD Audit - Daily", "SSD write audit");
                 StartupTask(folder, "Custom - Startup - Steam", "Steam startup");
+                StartupTask(folder, "LabMCP Shared Service", "LabMCP");
             }
             finally { Marshal.ReleaseComObject(folder); }
         }
@@ -837,7 +849,9 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             if (age is < 0 or >= 360) return default;
             bool? playing = data.TryGetProperty("gaming", out var game) && game.ValueKind is JsonValueKind.True or JsonValueKind.False
                 ? game.GetBoolean() : null;
-            bool reserved = age <= 150 && data.TryGetProperty("large", out var large) && large.ValueKind == JsonValueKind.True &&
+            // A pressure hold or handoff keeps Whisper paused even after the large model exits.
+            bool reserved = age <= 150 && playing.HasValue && data.TryGetProperty("large", out var large) &&
+                large.ValueKind is (JsonValueKind.True or JsonValueKind.False) &&
                 data.TryGetProperty("stage", out var stage) && stage.ValueKind == JsonValueKind.String && stage.GetString() == "Whisper paused";
             return (playing, reserved);
         }
@@ -973,7 +987,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
     {
         string? source = key switch
         {
-            "Host/HEVC retirement jobs" or "Host/SSD write audit" or "Host/Steam startup" => "Windows tasks",
+            "Host/HEVC retirement jobs" or "Host/SSD write audit" or "Host/Steam startup" or "Host/LabMCP" => "Windows tasks",
             _ when key.StartsWith("Docker/") => "Docker inventory",
             _ when key.StartsWith("Service/") => "Windows services",
             _ when key.StartsWith("Task/") => "Windows tasks",

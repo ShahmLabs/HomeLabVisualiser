@@ -56,7 +56,25 @@ internal static class AwacTelemetry
         if (!reply.GetProperty("ok").GetBoolean()) throw new InvalidDataException("Telemetry rejected");
         var r = reply.GetProperty("result").GetProperty("Native residency");
         var state = r.GetProperty("state").GetString();
-        if (state == "failed") throw new InvalidDataException("Model handoff failed");
+        if (state == "failed")
+        {
+            // Forward known local diagnostics only. Other blockers can contain arbitrary runner output.
+            string message = "Model handoff failed";
+            if (r.TryGetProperty("stage", out var stage) && stage.ValueKind == JsonValueKind.String &&
+                System.Text.RegularExpressions.Regex.IsMatch(stage.GetString()!, @"\A[a-z0-9:_-]{1,48}\z"))
+                message += " at " + stage.GetString();
+            if (r.TryGetProperty("pressure_hold", out var pressure) && pressure.ValueKind == JsonValueKind.True)
+            {
+                message += " · memory pressure hold";
+                if (r.TryGetProperty("blocker", out var blocker) && blocker.ValueKind == JsonValueKind.String)
+                {
+                    var match = System.Text.RegularExpressions.Regex.Match(blocker.GetString()!,
+                        @"\ALarge model paused at ((?:(?:system RAM|VRAM|commit) [0-9]{1,9} MiB(?:, )?){1,3}) free\.");
+                    if (match.Success) message += " at " + match.Groups[1].Value + " free";
+                }
+            }
+            throw new InvalidDataException(message);
+        }
         if (r.TryGetProperty("pressure_hold", out var hold) && hold.GetBoolean() &&
             r.TryGetProperty("context", out var context) && context.GetInt32() is 65536 or 131072)
             return true;

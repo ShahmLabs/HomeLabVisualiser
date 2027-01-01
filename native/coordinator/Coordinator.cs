@@ -508,6 +508,8 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         string name = Path.GetFileName(path);
         string reason = (uint)code switch
         {
+            2 when name == "InstallUpdates" => @"WinGet could not verify an installed version. See Verification in %LOCALAPPDATA%\ShahmMaintenance\Logs\Updates-*.log",
+            1 when name == "InstallUpdates" => @"Windows package maintenance failed. See %LOCALAPPDATA%\ShahmMaintenance\Logs\Updates-*.log",
             1 when name == "StartOpenRGB" => "OpenRGB controller blocked. Check %LOCALAPPDATA%/OpenRGB-Controller/Controller.log",
             3 when name == "StartOpenRGB" => "An OpenRGB display controller already owns this session",
             75 when name == "CompressUploads" => "Watcher exited unexpectedly. Check the single-instance lock and upload compression log",

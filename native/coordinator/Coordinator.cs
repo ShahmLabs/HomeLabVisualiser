@@ -489,6 +489,20 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         finally { Marshal.ReleaseComObject(scheduler); }
     }
 
+    static string DashboardFailure(string approvalPath, string packagePath)
+    {
+        var approval = new FileInfo(approvalPath);
+        var package = new FileInfo(packagePath);
+        if (!approval.Exists || approval.Length > 1024) return "WUD-dashboard.sha256 missing or oversized";
+        if (!package.Exists || package.Length is 0 or > 1048576) return "WUD PackageHashes.json missing, empty or oversized";
+        string recorded = File.ReadAllText(approvalPath);
+        string expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(packagePath)));
+        if (recorded == expected) return "Dashboard package fingerprint currently matches. Check individual files and the poll log";
+        if (recorded.Trim().Equals(expected, StringComparison.OrdinalIgnoreCase))
+            return "WUD-dashboard.sha256 formatting mismatch. Expected 64 uppercase characters without whitespace or newline";
+        return "WUD-dashboard.sha256 does not match PackageHashes.json. Verify the approved release";
+    }
+
     static string FailureDetail(string path, int code, DateTime started)
     {
         string name = Path.GetFileName(path);
@@ -514,6 +528,9 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         try
         {
             // Only publish known diagnostics. Raw logs can contain URLs or tokens.
+            if (name == "ProcessDashboardRequests" && code == 1)
+                reason = DashboardFailure(@"C:\Program Files\HomeLab\WUD-dashboard.sha256",
+                    @"D:\Docker\Maintenance\WUD-Custom-Updates\V19-Automatic\PackageHashes.json");
             if (name == "CheckMonitorRemote" && code == 1)
             {
                 reason = @"Home Link check failed. See D:\AI\MonitorRemote\logs\health.json";
@@ -839,6 +856,7 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             checks["Host/" + name] = new(ports.Contains(port), "TCP " + port);
         foreach (string name in new[] { "HLV", "AWAC", "openskydive", "Watch-Prism", "jellyfin" })
         {
+            if (name == "Watch-Prism" && session != null) continue;
             var processes = Process.GetProcessesByName(name);
             bool up = processes.Length != 0;
             foreach (var p in processes) p.Dispose();
@@ -866,10 +884,11 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         }
         if (session != null)
         {
-            var prism = session.PrismState;
+            var prism = session.PrismApplication();
+            var recovery = session.PrismRecovery();
             var editor = session.EditorState;
-            checks["Host/Watch-Prism"] = checks["Task/Monitoring/RecoverPrism"] =
-                new(prism is "Running" or "Closed normally" or "Maintenance", "HLV: " + prism);
+            checks["Host/Watch-Prism"] = new(prism.Up, prism.Detail);
+            checks["Task/Monitoring/RecoverPrism"] = new(recovery.Up, recovery.Detail);
             checks["Host/OpenCode"] = new(ports.Contains(28894) && (editor.StartsWith("Responding") ||
                 editor == "Waiting for idle session"), "HLV: " + editor);
         }

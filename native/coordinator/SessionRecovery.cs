@@ -11,11 +11,30 @@ sealed class SessionRecovery : BackgroundService
     static readonly string maintenance = Path.Combine(local, @"HomeLab\Coordinator\maintenance.flag");
     static readonly HttpClient http = new(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
         { Timeout = TimeSpan.FromSeconds(3) };
-    internal volatile string PrismState = "Starting";
+    volatile string PrismState = "Starting";
+    volatile Task? prismWatcher;
     internal volatile string EditorState = "Starting";
 
     protected override Task ExecuteAsync(CancellationToken stop) =>
-        Task.WhenAll(WatchPrism(stop), WatchEditor(stop), new GameMemory().Watch(stop));
+        Task.WhenAll(prismWatcher = WatchPrism(stop), WatchEditor(stop), new GameMemory().Watch(stop));
+
+    internal (bool Up, string Detail) PrismApplication()
+    {
+        using var app = FindPrism();
+        if (app != null && !app.HasExited) return (true, "Prism running in this session");
+        string state = PrismState;
+        return state is "Closed normally" or "Maintenance" ? (true, state)
+            : (false, state == "Running" ? "Prism process missing in this session" : state);
+    }
+
+    internal (bool Up, string Detail) PrismRecovery()
+    {
+        if (LegacyPrismRunning()) return (false, "Legacy Watch-Prism still active in this session");
+        var watcher = prismWatcher;
+        if (watcher == null) return (false, "HLV Prism recovery has not started");
+        if (watcher.IsCompleted) return (false, "HLV Prism recovery ended: " + watcher.Status);
+        return (true, "HLV Prism recovery active");
+    }
 
     static Process? FindPrism()
     {

@@ -1632,7 +1632,7 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual(maintenance.sync_operator_check(runs)["unreviewed"],["production_host_hlv.py"])
                 pins["production_host_hlv.py"]="f3155ea119e46f1174c9e6dcf13cbca38ab64cfff5b95c051a3f5e4c49223d16"
                 self.assertEqual(maintenance.sync_operator_check(runs)["state"],"Listed on disk")
-            pins["Start-AWACController.ps1"]="a1efc044cca552bce007021bd2a76e7b43aef13f426f1d029f1a9aded560d95f"
+            pins["Start-AWACController.ps1"]="d33c267cbfa3a59ad35d1d076f6adea06f99d432fe5938bdcb099830f1ad1b6e"
             self.assertEqual(maintenance.sync_operator_check(runs)["unreviewed"],["production_host_hlv.py"])
             pins["production_host_hlv.py"]="07711664e7414af3bb7f60cfaf75011e87d73944669cc5e9b1abcebed9dc28b7"
             self.assertEqual(maintenance.sync_operator_check(runs)["state"],"Listed on disk")
@@ -2337,7 +2337,7 @@ class InventoryTests(unittest.TestCase):
             "Invoke-WUDV19Automatic.ps1": "2f31384853fff7d1747cd00cf16ef4aded9112fc1d9131f58b94d57b4a63786b",
             "Assert-WUDV16Readiness.ps1": "c7fe122714a38401e98fcb444bd94d2063f8ef87dde59130b72c5a35a6f77a06",
             "Assert-AwacIdle.py": "36923be01549423693c3133a62fd8f735d0740de826b84bd4f68d3689eb0ce1e",
-            "PackageHashes.json": "186c09f7d407dcf98cb6bc2cfa8e284db5a206164af8ab153c4a3fffa856765b",
+            "PackageHashes.json": "15d98af828c69dbb6e8aed2acbb2b63b4bce94970293c0010c695aa15e56a64c",
         }
         with patch("maintenance.read_config", side_effect=lambda p: ("", pins[p.name])):
             self.assertEqual(maintenance.runner_matches(), "Mobile identity check")

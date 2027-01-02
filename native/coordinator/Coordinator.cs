@@ -376,7 +376,8 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         if (File.Exists(Path.Combine(segment.FullName, "error.txt"))) return new(false, $"Recorder failed. See {segment.Name}/error.txt");
         var file = new FileInfo(Path.Combine(segment.FullName, "status.json"));
         if (file.Length > 1048576 || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) return new(false, "Invalid recorder status file");
-        using var status = JsonDocument.Parse(File.ReadAllText(file.FullName));
+        using var stream = file.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var status = JsonDocument.Parse(stream);
         var sample = status.RootElement;
         if (!sample.TryGetProperty("last_sample", out var last))
         {
@@ -868,6 +869,27 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         }
     }
 
+    static void RestorePressureRecorder()
+    {
+        using var user = System.Security.Principal.WindowsIdentity.GetCurrent();
+        if (new System.Security.Principal.WindowsPrincipal(user).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)) return;
+        const string name = "AWACPressureRecorder";
+        const string explorer = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        using var run = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+        using var approved = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(explorer);
+        string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AWAC", "AWAC.PressureRecorder.exe");
+        var approval = approved?.GetValue(name);
+        if (run?.GetValue(name) as string != $"\"{file}\"" ||
+            approval != null && (approval is not byte[] flags || flags.Length == 0 || flags[0] != 2)) return;
+        var running = Process.GetProcessesByName("AWAC.PressureRecorder");
+        foreach (var process in running) process.Dispose();
+        if (running.Length != 0) return;
+        using var child = Process.Start(new ProcessStartInfo(file) {
+            WorkingDirectory = Path.GetDirectoryName(file)!, UseShellExecute = false, CreateNoWindow = true
+        });
+    }
+
     static Check PressureSample(string path, DateTimeOffset now)
     {
         try
@@ -936,6 +958,8 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         checks["Host/AWAC pressure recorder"] = PressureSample(
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AWAC", "PressureLogs", "host.jsonl"),
             DateTimeOffset.UtcNow);
+        if (session != null)
+            Recover("Host/AWAC pressure recorder", checks["Host/AWAC pressure recorder"].Up, RestorePressureRecorder);
         var status = display?.Status;
         checks["Host/Monitor Remote"] = new(ports.Contains(28896) && status is null or "Ready",
             status == null ? "TCP 28896" : "Home Link display: " + status);

@@ -601,7 +601,7 @@ def record(db, source, current, settings, old, docker=None):
                     node["failureReason"] = reason[0]
                     symptom += " · "+reason[0]
             elif node["kind"] == "execution":
-                if node["state"] in ("Action returned zero","Skipped · recent scan"):
+                if node["state"] in ("Action returned zero","Skipped · recent scan","Deferred · idle period ended","Running after restart"):
                     symptom = None
                 elif node["state"] in ("Action needs review", "Terminated", "Start failed"):
                     symptom = "Scheduler · " + node["state"]
@@ -1343,7 +1343,7 @@ TRIGGERS = {107:"Time trigger", 110:"User launch", 118:"System startup", 119:"Us
 TASK_EVENTS = {
     **TRIGGERS,
     100: "Started", 101: "Start failed", 102: "Scheduler completed", 111: "Terminated",
-    200: "Action started", 201: "Action finished", 203: "Action launch failed",
+    200: "Action started", 201: "Action finished", 203: "Action launch failed", 328: "Idle period ended",
 }
 
 
@@ -1453,6 +1453,11 @@ def task_runs(current, old, windows=None):
                 run["durationMs"] = elapsed
             else:
                 run["outcome"] = "Clock discrepancy"
+        if (run["outcome"]=="Action needs review" and "durationMs" in run
+                and [e["label"] for e in run["events"] if e["label"] not in TRIGGERS.values()] ==
+                    [TASK_EVENTS[i] for i in (100,200,201,102,328)]
+                and any(e["label"]==TASK_EVENTS[201] and str(e["result"])=="2147943691" for e in run["events"])):
+            run["outcome"] = "Deferred · idle period ended"
         current["runs"].setdefault(run["task"], []).append(run)
     for run in current["runs"].get(DEFENDER_TASK,[]):
         events = run["events"]
@@ -1503,6 +1508,21 @@ def task_runs(current, old, windows=None):
     execution_evidence(current,old,windows or {})
 
 
+RESIDENT_TASKS = {r"\homelab\ai\opencode\monitorsession", r"\homelab\applications\assistant\startrouter",
+                  r"\homelab\applications\awac\startcontroller", r"\labmcp shared service"}
+
+
+def confirmed_restart(name, latest, task):
+    if (name.casefold() not in RESIDENT_TASKS or "end" in latest or latest.get("trigger")!="User launch"
+            or task.get("state")!="Running" or task.get("lastResult")!="0x00041301"
+            or [e["label"] for e in latest["events"]] != ["User launch","Started","Action started"]):
+        return False
+    try:
+        return abs(datetime.fromisoformat(task["lastRun"]).timestamp() - latest["start"]/1000) < 2
+    except (KeyError,ValueError,TypeError,OverflowError,OSError):
+        return False
+
+
 def execution_evidence(current, old, windows):
     tasks = {} if windows.get("error") else {uid.casefold():uid for uid,n in windows.get("nodes",{}).items()
                                              if n["kind"] == "task"}
@@ -1550,7 +1570,12 @@ def execution_evidence(current, old, windows):
                 and any(e["label"]==TASK_EVENTS[111] for e in events)
                 and not any(e["label"]==TASK_EVENTS[203] for e in events)
                 and all(str(e["result"]) in ("0","2147943691") for e in finished)):
-            current["nodes"][uid]["restartedAfterTermination"] = True
+            if (task and finished and confirmed_restart(name,runs[0],windows["nodes"][task])
+                    and not run.get("holds") and not run.get("scanReview") and not run.get("upgradeFailures")):
+                current["nodes"][uid].update(state="Running after restart",review=False,
+                    correlation=runs[0]["correlation"],lastEvent=runs[0]["events"][-1]["at"]/1000)
+            else:
+                current["nodes"][uid]["restartedAfterTermination"] = True
         if binding == "Matched at observation" and windows["nodes"][task].get("actionTypes") == ["ExecAction"]:
             targets = [windows["nodes"][target] for index,target,_ in actions[task] if index == 1]
             scripts = [n for n in targets if n["kind"] == "script" and n.get("workerResult")]

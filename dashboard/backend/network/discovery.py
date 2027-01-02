@@ -2053,7 +2053,7 @@ def task_event(xml):
 
 
 def scheduler_records(anchor,*,task=None):
-    ids = (100,101,102,107,110,111,118,119,200,201,203)
+    ids = (100,101,102,107,110,111,118,119,200,201,203,328)
     query = "*[System["+" or ".join(f"EventID={n}" for n in ids)+"]]"
     if task in (UPDATE_TASK,HEVC_TASK,VHDX_TASK,WUD_GUARD,UX_TASK,DEFENDER_TASK,SONARR_WORKER):
         query += f"[EventData[Data[@Name='TaskName']='{task}']]"

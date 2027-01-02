@@ -59,7 +59,7 @@ if ($Mobile) {
     if ($count) { @{skipped=$count; first=$first; latest=$latest} | ConvertTo-Json -Compress }
     return
 }
-$filter = @{LogName='Microsoft-Windows-TaskScheduler/Operational'; Id=100,101,102,107,110,111,118,119,200,201,203}
+$filter = @{LogName='Microsoft-Windows-TaskScheduler/Operational'; Id=100,101,102,107,110,111,118,119,200,201,203,328}
 $limit = if ($LastRecord -gt 0) { 128 } else { 500 }
 while ($true) {
     $events = @(Get-WinEvent -FilterHashtable $filter -MaxEvents $limit)

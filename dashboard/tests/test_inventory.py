@@ -1761,6 +1761,29 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(drift["state"],"Check scope")
             self.assertNotIn("active",drift)
 
+    def test_restart_requires_matching_running_resident_task(self):
+        from datetime import datetime
+        from monitoring import confirmed_restart
+        name = r"\LabMCP Shared Service"
+        run = dict(trigger="User launch", start=1700000000000, events=[dict(label=s) for s in
+                   ("User launch","Started","Action started")])
+        task = dict(state="Running", lastResult="0x00041301", lastRun=datetime.fromtimestamp(1700000000).isoformat())
+        self.assertTrue(confirmed_restart(name,run,task))
+        self.assertFalse(confirmed_restart("Other",run,task))
+        self.assertFalse(confirmed_restart(name,run,dict(task,state="Ready")))
+        self.assertFalse(confirmed_restart(name,dict(run,start=1700000005000),task))
+        self.assertFalse(confirmed_restart(name,dict(run,end=1700000010000),task))
+
+    def test_scheduler_idle_stop_keeps_unrelated_errors_open(self):
+        events = [dict(task=task,run=task,record=offset+i,at=i*1000,event=event,
+                       result=code if event==201 else None)
+                  for task,code,offset in [("Idle","2147943691",0),("Broken","1",10)]
+                  for i,event in enumerate([100,200,201,102,328],1)]
+        snapshot = json.loads(scan(self.db, {"Events":lambda:dict(events=events)}))
+        nodes = snapshot["sources"]["Events"]["nodes"]
+        self.assertEqual(nodes["execution:idle"]["state"],"Deferred · idle period ended")
+        self.assertEqual(nodes["execution:broken"]["state"],"Action needs review")
+
     def test_new_launch_after_termination_preserves_previous_failure(self):
         events = [dict(task="Controller",run="a" if i<=5 else "b",record=i,at=i*1000,event=event,
                        result="2147943691" if event==201 else None)

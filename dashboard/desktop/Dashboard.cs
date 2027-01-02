@@ -2298,12 +2298,13 @@ partial class Dashboard : Form {
         }
         if(page=="Overview") footer.Text=rows.Count==0?"No open incidents recorded.":"";
         if(page=="Monitors") {
-            var groups=Sources.Map("Kuma").Map("nodes").Values.OfType<Obj>().Where(n=>n.Str("kind")=="group").ToArray();
+            var groups=Sources.Map("Kuma").Map("nodes").Values.OfType<Obj>().Where(n=>n.Str("kind")=="group" && n.Str("state")!="disabled").ToArray();
+            int active=rows.Count(r=>r.record.Str("state")!="disabled");
             footer.Text=!Fresh("Kuma")?"Kuma data unavailable or stale":reviewOnly?
                 total+" monitors with direct rules    ·    "+query.Count(r=>r.record.Str("state")=="maintenance")+" reporting maintenance"+
                 (total>PageSize?"    ·    "+(offset+1)+"–"+(offset+visible.Count)+" of "+total:""):
                 rows.Count==0?"No monitors reported":
-                rows.Count(r=>r.record.Str("state")=="up")+" / "+rows.Count+" monitors up"+
+                rows.Count(r=>r.record.Str("state")=="up")+" / "+active+" monitors up"+
                 (groups.Length==0?"":"    ·    "+groups.Count(n=>n.Str("state")=="up")+" / "+groups.Length+" groups up")+
                 (total>PageSize?"    ·    "+(offset+1)+"–"+(offset+visible.Count)+" of "+total:term==""?"":"    ·    "+total+" matching");
         }
@@ -2552,7 +2553,8 @@ partial class Dashboard : Form {
         var open=snapshot.Rows("incidents").Where(i=>i.Get("ended")==null).ToArray();
         if(page=="Overview") {
             counters[0].Text=Fresh("Docker")?containers.Count(p=>State(p.Key)=="running")+" / "+containers.Length+" running":"Docker stale";
-            counters[1].Text=Fresh("Kuma")?monitors.Count(p=>State(p.Key)=="up")+"/"+monitors.Length+" monitors up":"Kuma stale";
+            int activeMonitors=monitors.Count(p=>nodes.Map(p.Key).Str("state")!="disabled");
+            counters[1].Text=Fresh("Kuma")?monitors.Count(p=>State(p.Key)=="up")+"/"+activeMonitors+" monitors up":"Kuma stale";
             counters[2].Text=open.Length+" open report"+(open.Length==1?"":"s"); counters[2].ForeColor=open.Length>0?Amber:Sea;
             counters[3].Text=Sources.Keys.Count(Fresh)+" / "+Sources.Count+" collectors";
         }
@@ -2593,7 +2595,7 @@ partial class Dashboard : Form {
             grid.Columns[4].FillWeight=139;
             grid.Columns[6].FillWeight=151;
             grid.Columns[6].Visible=monitors.Any(p=>nodes.Map(p.Key).ContainsKey("groupName"));
-            foreach(var p in monitors.OrderBy(p=>State(p.Key)=="up").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
+            foreach(var p in monitors.OrderBy(p=>nodes.Map(p.Key).Str("state")=="disabled"?2:State(p.Key)=="up"?1:0).ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;
                 var policy=rules.Map(p.Key);
                 var assignments=n.Rows("maintenanceRules").ToArray();

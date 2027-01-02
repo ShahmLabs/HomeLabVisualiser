@@ -658,7 +658,7 @@ partial class Dashboard {
         if(Latency && statusOnly) {
             plotNames[0].ForeColor=fresh?CheckColor(reading.Str("state")):Hint;
             plots[0].AccessibleName="Status";
-            plotNames[0].Text=latestReading[0]="Status   "+(fresh?Sentence(reading.Str("state")):"Stale");
+            plotNames[0].Text=latestReading[0]="Monitor   "+(fresh?Sentence(reading.Str("state")):"Stale");
         }
         for(int i=0;i<(Latency?1:2);i++) {
             var values=chartRows.Where(r=>r[i+1]!=null).Select(r=>Convert.ToDouble(r[i+1])).ToArray();
@@ -672,7 +672,8 @@ partial class Dashboard {
             }
             if(Latency) {
                 int up=chartRows.Count(r=>Equals(r[2],"up")),down=chartRows.Count(r=>Equals(r[2],"down"));
-                if(up+down>0) stat=up+" of "+(up+down)+" up";
+                if(fresh && reading.Str("state")=="disabled") stat="Excluded from health totals";
+                else if(up+down>0) stat=up+" of "+(up+down)+" up";
                 else if(chartRows.Length>0) stat="No completed checks";
                 else stat=reading.Get("heartbeat")==null?"No heartbeat reported":"Last heartbeat   "+When(reading.Get("heartbeat"));
                 if(chartRows.Length==1 && values.Length==0) stat+="    ·    "+When(chartRows[0][0]);

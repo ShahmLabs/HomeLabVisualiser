@@ -391,12 +391,14 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
         var age = now - last.GetDateTimeOffset();
         var overdue = now - sample.GetProperty("stop").GetDateTimeOffset();
         if (sample.GetProperty("samples").GetInt32() < 1 || age.TotalSeconds < -30) return new(false, "Invalid SSD sample count or timestamp");
+        if (sample.GetProperty("state").GetString() == "finished" && overdue.TotalSeconds >= -30 &&
+            Math.Abs((age - overdue).TotalSeconds) <= 30)
+            return new(true, "Timed SSD audit completed at " + last.GetDateTimeOffset().ToString("g"));
         if (age.TotalMinutes > 3) return new(false, $"Last SSD sample {age.TotalMinutes:F0} min ago. Check the SSD audit task");
-        if (overdue.TotalMinutes > 3) return new(false, "SSD audit missed its daily handoff");
+        if (overdue.TotalMinutes > 3) return new(false, "SSD audit did not finish by its deadline");
         return sample.GetProperty("state").GetString() switch
         {
             "running" => new(true, $"Last SSD sample {age.TotalSeconds:F0}s ago"),
-            "finished" when overdue.TotalSeconds >= -30 => new(true, "SSD audit rolling over"),
             _ => new(false, "SSD audit stopped before its deadline")
         };
     }
@@ -455,8 +457,6 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
                     checks[key] = SharedLabMcp(out bool missing);
                     Recover(key, !missing || state != 3, () => StartSharedLabMcp(task));
                 }
-                else if (name == "SSD write audit")
-                    checks[key] = AuditSample(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WuWaDiagnostics"), DateTimeOffset.Now);
                 else
                     checks[key] = state is 2 or 4 || (state == 3 && result == 0) ? new(true, "Startup succeeded or in progress")
                         : new(false, FailureDetail(taskName, result, (DateTime)task.LastRunTime));
@@ -481,7 +481,15 @@ sealed class Coordinator(SessionRecovery? session = null, HomeLinkDisplay? displ
             dynamic folder = scheduler.GetFolder(@"\");
             try
             {
-                StartupTask(folder, "Custom - SSD Audit - Daily", "SSD write audit");
+                const string audit = "Host/SSD write audit";
+                try
+                {
+                    checks[audit] = AuditSample(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WuWaDiagnostics"), DateTimeOffset.Now);
+                }
+                catch (Exception ex)
+                {
+                    checks[audit] = new(false, "SSD recorder status unavailable: " + ex.GetType().Name);
+                }
                 StartupTask(folder, "Custom - Startup - Steam", "Steam startup");
                 StartupTask(folder, "LabMCP Shared Service", "LabMCP");
             }
